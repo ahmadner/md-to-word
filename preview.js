@@ -145,6 +145,7 @@ export function renderPreview(markdown, { image = () => null, layout = normalize
       (info.subtitle ? `<p class="subtitle">${esc(info.subtitle)}</p>` : '') +
       (metaBlock ? table(metaBlock) : '') +
       '</header>');
+    if (layout.cover) out.push('<div class="page-break" role="separator" aria-label="End of the cover page"><span>End of the cover page</span></div>');
   }
   if (features.control.enabled) {
     const { details, history, team } = controlTables(features.control, info);

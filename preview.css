@@ -31,7 +31,8 @@
 .doc .kicker { color: var(--kicker); font-family: var(--font-heading); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; font-size: 13px; }
 .doc .cover h1 { font-size: 36px; margin: 6px 0 8px; color: var(--title); }
 .doc .subtitle { color: var(--subtitle); font-size: 17px; margin: 0 0 20px; padding-bottom: 18px; border-bottom: 3px solid var(--h1-rule); }
-.doc .cover.inline { padding-top: 0; margin-bottom: 28px; border-bottom: 0; }
+.doc .cover:not(.inline) { padding-top: 120px; margin-bottom: 0; border-bottom: 0; }
+.doc .cover.inline { padding: 0; margin-bottom: 24px; border-bottom: 0; }
 .doc .cover.inline h1 { font-size: 30px; }
 
 /* Page header and footer */

@@ -69,7 +69,7 @@ const FEATURE_DEFAULTS = {
 };
 
 export const DEFAULT_LAYOUT = Object.freeze({
-  cover: true,
+  cover: false,
   sectionBreaks: false,
   header: { left: '{title}', center: '', right: 'Version {version} · {date}', size: 8, line: true, images: [] },
   footer: { left: '{author}', center: '', right: '', size: 8, line: true, images: [] },

@@ -217,9 +217,8 @@ export async function markdownToPdf(markdown, {
     if (info.kicker) out.push({ text: info.kicker.toUpperCase(), bold: true, color: T.kicker, fontSize: 13, characterSpacing: 2, margin: [0, onCover ? 130 : 0, 0, 6] });
     out.push({ text: info.mainTitle, bold: true, color: T.title, fontSize: onCover ? 30 : 24, margin: [0, info.kicker || !onCover ? 0 : 130, 0, 8] });
     if (info.subtitle) out.push({ text: info.subtitle, color: T.subtitle, fontSize: 14, margin: [0, 0, 0, 6] });
-    out.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: CONTENT, y2: 0, lineWidth: 1.5, lineColor: T.h1Rule }], margin: [0, 6, 0, onCover ? 30 : 18] });
+    out.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: CONTENT, y2: 0, lineWidth: 1.5, lineColor: T.h1Rule }], margin: [0, 6, 0, onCover ? 30 : 4] });
     if (metaBlock) out.push(table(metaBlock));
-    if (!onCover) out.push({ text: '', margin: [0, 0, 0, 6] });
     return out;
   }
 
