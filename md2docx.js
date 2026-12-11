@@ -590,11 +590,11 @@ export async function markdownToDocx(markdown, {
   if (titleBlock && !useCover) body.push(...titleParas(false));
   if (features.control.enabled) {
     body.push(...controlBlock(takeBreak(false)));
-    pendingBreak = true;
+    pendingBreak = layout.sectionBreaks;
   }
   if (features.toc.enabled && !info.contents) {
-    body.push(sectionTitle(features.toc.title || 'Contents', takeBreak(false)), tocField());
-    pendingBreak = true;
+    body.push(sectionTitle(features.toc.title || 'Contents', takeBreak(false)), tocField(), spacer(240));
+    pendingBreak = layout.sectionBreaks;
   }
 
   let skipLevel = 0;
@@ -608,8 +608,8 @@ export async function markdownToDocx(markdown, {
     }
     if (isContents(b)) {
       skipLevel = b.level;
-      body.push(sectionTitle(plain(b.text), takeBreak(body.length > 0)), tocField());
-      pendingBreak = true;
+      body.push(sectionTitle(plain(b.text), takeBreak(layout.sectionBreaks && body.length > 0)), tocField(), spacer(240));
+      pendingBreak = layout.sectionBreaks;
       continue;
     }
     switch (b.type) {

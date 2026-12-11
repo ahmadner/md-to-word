@@ -121,7 +121,7 @@ export async function markdownToPdf(markdown, {
       bold: keyCol && c === 0 ? true : undefined,
     }))));
     return {
-      table: { headerRows: b.header ? 1 : 0, dontBreakRows: true, widths, body },
+      table: { headerRows: b.header ? 1 : 0, keepWithHeaderRows: b.header ? 1 : 0, dontBreakRows: true, widths, body },
       layout: {
         hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => T.rule, vLineColor: () => T.rule,
         paddingLeft: () => 5, paddingRight: () => 5, paddingTop: () => 3, paddingBottom: () => 3,
@@ -269,15 +269,13 @@ export async function markdownToPdf(markdown, {
     diagramIdx = 0;
     diagramNotes = [];
     const content = [];
-    const pageAfter = (nodes) => {
-      if (nodes.length) content.push({ stack: nodes, pageBreak: 'after' });
+    const part = (nodes, breakAfter) => {
+      if (nodes.length) content.push({ stack: nodes, ...(breakAfter ? { pageBreak: 'after' } : { margin: [0, 0, 0, 14] }) });
     };
-    if (useCover) pageAfter(titleBlockNodes(true));
-    const front = [];
-    if (titleBlock && !useCover) front.push(...titleBlockNodes(false));
-    if (features.control.enabled) pageAfter([...front.splice(0), ...controlNodes()]);
-    if (features.toc.enabled && !info.contents) pageAfter([...front.splice(0), ...tocNodes(features.toc.title || 'Contents', labels)]);
-    content.push(...front);
+    if (useCover) part(titleBlockNodes(true), true);
+    if (titleBlock && !useCover) part(titleBlockNodes(false), false);
+    if (features.control.enabled) part(controlNodes(), layout.sectionBreaks);
+    if (features.toc.enabled && !info.contents) part(tocNodes(features.toc.title || 'Contents', labels), layout.sectionBreaks);
 
     let skipLevel = 0;
     let contentStarted = false;
@@ -292,8 +290,8 @@ export async function markdownToPdf(markdown, {
       if (isContents(b)) {
         skipLevel = b.level;
         const previous = content[content.length - 1];
-        if (previous && !previous.pageBreak) previous.pageBreak = 'after';
-        content.push({ stack: tocNodes(plain(b.text), labels), pageBreak: 'after' });
+        if (layout.sectionBreaks && previous && !previous.pageBreak) previous.pageBreak = 'after';
+        part(tocNodes(plain(b.text), labels), layout.sectionBreaks);
         continue;
       }
       switch (b.type) {
@@ -397,7 +395,7 @@ export async function markdownToPdf(markdown, {
     let brk = false;
     if (node.pageBreak) brk = false;
     else if ([].concat(node.style || []).includes(PAGE_BREAK_STYLE)) brk = getPreviousNodesOnPage().length > 0;
-    else if (node.headlineLevel) brk = !getFollowingNodesOnPage().some((n) => !n.canvas) && getNodesOnNextPage().length > 0;
+    else if (node.headlineLevel) brk = getFollowingNodesOnPage().every((n) => n.canvas || n.headlineLevel) && getNodesOnNextPage().length > 0;
     if (node.id) positions.set(node.id, brk ? page + 1 : page);
     return brk;
   };
