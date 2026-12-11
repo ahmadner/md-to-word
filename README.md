@@ -302,7 +302,7 @@ the same way to the preview, the Word file, the PDF and the web page.
 | Section | What it does |
 |---------|--------------|
 | **Pages** | *Cover page* puts the `# Title` block on a page of its own (off: it heads the first page). *Start main sections on a new page* adds a page break before every Heading 1 (off by default, so a one-page document stays one page) |
-| **Header / Footer** | Left, center and right text with fields, a text size, a divider line, and images you drag into place on a scaled page strip (arrow keys nudge the selected image by 1 mm, Shift by 5 mm). Images are placed in millimetres from the page corner, so Word and PDF put them in exactly the same spot |
+| **Header / Footer** | Left, center and right text with fields, a text size, a divider line, and images you drag into place on a scaled page strip (arrow keys nudge the selected image by 1 mm, Shift by 5 mm). Each image has its own width and opacity. Images are placed in millimetres from the page corner, so Word and PDF put them in exactly the same spot |
 | **Page numbers** | Position (header or footer, left / center / right), format (`Page 1 of 9`, `Page 1`, `1`, `1 / 9`, `– 1 –`), numerals (1, i, I, a, A) and the starting number. The cover counts as page one but shows no number |
 | **Table of contents** | Adds a contents page with one to three heading levels. A `## Contents` heading in the text is used instead when there is one |
 | **Document control** | A first-page table: document ID, version, status, classification, owner, reviewer, approver and date, plus version history and team tables. Empty fields fall back to the cover table and are otherwise left out |
