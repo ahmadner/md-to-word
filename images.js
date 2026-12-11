@@ -69,7 +69,7 @@ function jpegOrientation(bytes) {
 
 // ---------- Decoders loaded on demand ----------
 const scripts = new Map();
-const loadScript = (src) => {
+export const loadScript = (src) => {
   if (!scripts.has(src)) {
     scripts.set(src, new Promise((resolve, reject) => {
       const s = document.createElement('script');
@@ -247,27 +247,34 @@ export async function render(record, { edits = record.edits, maxSide = Infinity,
 // ---------- Store ----------
 const DB_NAME = 'md-to-word';
 const STORE = 'images';
+const ASSETS = 'assets';
 const images = new Map(); // path -> record
 const previewUrls = new Map(); // path -> object URL of the preview image
+const assets = new Map();
+const assetUrls = new Map();
 let dbReady = null;
 
 function openDb() {
   dbReady ??= new Promise((resolve) => {
     try {
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'path' });
+      const req = indexedDB.open(DB_NAME, 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'path' });
+        if (!db.objectStoreNames.contains(ASSETS)) db.createObjectStore(ASSETS, { keyPath: 'id' });
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null); // storage unavailable: images last for this visit only
     } catch { resolve(null); }
   });
   return dbReady;
 }
-async function dbDo(mode, fn) {
+async function dbDo(mode, fn, store = STORE) {
   const db = await openDb();
   if (!db) return null;
   return new Promise((resolve) => {
-    const tx = db.transaction(STORE, mode);
-    const req = fn(tx.objectStore(STORE));
+    const tx = db.transaction(store, mode);
+    const req = fn(tx.objectStore(store));
     tx.oncomplete = () => resolve(req && req.result);
     tx.onerror = tx.onabort = () => resolve(null);
   });
@@ -350,35 +357,39 @@ function uniquePath(name, ext, taken) {
  * HEIC to a 95% quality JPEG and TIFF to a lossless PNG, both at full resolution.
  * Returns { added: [{ path, name }], failed: [{ name, reason }] }. `paths` can give a file its path.
  */
+async function readImageFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const kind = sniff(bytes, file.name);
+  if (!kind) throw new Error('not an image this app can read');
+  let blob = new Blob([bytes], { type: MIME[kind] || file.type });
+  let converted = null;
+  if (kind === 'heic') { blob = await heicToJpeg(file); converted = 'HEIC'; }
+  else if (kind === 'tiff') { blob = await tiffToPng(bytes); converted = 'TIFF'; }
+  const type = blob.type;
+  let width, height;
+  if (type === 'image/svg+xml') ({ width, height } = await svgSize(blob));
+  else {
+    const probe = await decode({ blob, type });
+    width = probe.width; height = probe.height;
+    if (probe.source.close) probe.source.close();
+  }
+  return {
+    name: file.name, type, blob, size: blob.size, width, height, format: LABEL[kind] || kind, converted,
+    orientation: type === 'image/jpeg' ? jpegOrientation(new Uint8Array(await blob.arrayBuffer())) : 1,
+    edits: { ...NO_EDITS },
+  };
+}
+
 export async function addImageFiles(files, { paths = new Map() } = {}) {
   const added = [], failed = [], taken = new Set();
   for (const file of files) {
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const kind = sniff(bytes, file.name);
-      if (!kind) throw new Error('not an image this app can read');
-      let blob = new Blob([bytes], { type: MIME[kind] || file.type });
-      let converted = null;
-      if (kind === 'heic') { blob = await heicToJpeg(file); converted = 'HEIC'; }
-      else if (kind === 'tiff') { blob = await tiffToPng(bytes); converted = 'TIFF'; }
-      const type = blob.type;
-      let width, height;
-      if (type === 'image/svg+xml') ({ width, height } = await svgSize(blob));
-      else {
-        const probe = await decode({ blob, type });
-        width = probe.width; height = probe.height;
-        if (probe.source.close) probe.source.close();
-      }
-      const ext = EXT[type] || 'png';
+      const image = await readImageFile(file);
+      const ext = EXT[image.type] || 'png';
       const wanted = paths.get(file) && normalizePath(paths.get(file));
       const path = wanted || uniquePath(file.name, ext, taken);
       taken.add(path);
-      const record = {
-        path, name: file.name, type, blob, size: blob.size, width, height,
-        format: LABEL[kind] || kind, converted,
-        orientation: type === 'image/jpeg' ? jpegOrientation(new Uint8Array(await blob.arrayBuffer())) : 1,
-        edits: { ...NO_EDITS }, added: Date.now() + added.length,
-      };
+      const record = { ...image, path, added: Date.now() + added.length };
       await save(record);
       await refreshPreview(path);
       added.push({ path, name: file.name });
@@ -447,3 +458,49 @@ export async function externalWordImage(src) {
 }
 
 export const formatBytes = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+export const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+export async function pdfImage(word) {
+  const { data, type, width, height, docWidth, fallback } = word;
+  const mime = { jpg: 'image/jpeg', png: 'image/png' };
+  if (mime[type]) return { url: await blobToDataUrl(new Blob([data], { type: mime[type] })), width, height, docWidth };
+  if (fallback) return { url: await blobToDataUrl(new Blob([fallback.data], { type: 'image/png' })), width, height, docWidth };
+  const bitmap = await createImageBitmap(new Blob([data], { type: `image/${type}` }));
+  const canvas = makeCanvas(bitmap.width, bitmap.height);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return { url: await blobToDataUrl(await encode(canvas, 'image/png')), width, height, docWidth };
+}
+
+export async function loadAssets() {
+  const all = (await dbDo('readonly', (s) => s.getAll(), ASSETS)) || [];
+  for (const r of all) {
+    assets.set(r.id, r);
+    assetUrls.set(r.id, URL.createObjectURL(r.blob));
+  }
+}
+
+export async function addAsset(file) {
+  const record = { ...(await readImageFile(file)), id: `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` };
+  assets.set(record.id, record);
+  assetUrls.set(record.id, URL.createObjectURL(record.blob));
+  await dbDo('readwrite', (s) => s.put(record), ASSETS);
+  return record;
+}
+
+export const getAsset = (id) => assets.get(id) || null;
+export const assetUrl = (id) => assetUrls.get(id) || null;
+
+export async function removeAsset(id) {
+  const url = assetUrls.get(id);
+  if (url) URL.revokeObjectURL(url);
+  assetUrls.delete(id);
+  assets.delete(id);
+  await dbDo('readwrite', (s) => s.delete(id), ASSETS);
+}

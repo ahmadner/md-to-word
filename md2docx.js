@@ -1,11 +1,16 @@
 // Markdown to Word (.docx) conversion, running entirely in the browser.
 //
-// markdownToDocx(markdown, { docx, title, renderDiagram }) returns { doc, notes, hasToc }:
+// markdownToDocx(markdown, options) returns { doc, notes, hasToc }:
 //   docx           the docx library namespace (window.docx in the browser)
 //   title          title to use when the Markdown has no single "# Title"
 //   renderDiagram  async (mermaidCode) => { data: Uint8Array (PNG), width, height } in CSS pixels
 //   theme          element colors and fonts from theme.js resolveTheme(); defaults to the Navy theme
 //   loadImage      async (src) => { data, type, width, height, docWidth, fallback? } for each ![image](src)
+//   layout         page layout from layout.js normalizeLayout(): header, footer, page numbers and features
+//   assets         layout images from layout-assets.js: { header, footer, watermark }
+//   fileName       name used by the {file} header and footer token
+
+import { PAGE_MM, BANDS, normalizeLayout, templateValues, bandSlots, pageLabelParts, formatNumber, controlTables } from './layout.js';
 
 // ---------- Default theme (Navy) ----------
 const NAVY = '1F3864';
@@ -25,8 +30,8 @@ const MONO = 'Consolas';
 const PAGE_W = 11906; // A4
 const PAGE_H = 16838;
 const MARGIN_X = 1134; // 2 cm
-const CONTENT_W = PAGE_W - 2 * MARGIN_X; // 9638
-const CONTENT_PX = Math.floor((CONTENT_W / 1440) * 96); // 642
+export const CONTENT_W = PAGE_W - 2 * MARGIN_X; // 9638
+export const CONTENT_PX = Math.floor((CONTENT_W / 1440) * 96); // 642
 const MAX_IMAGE_H = 860; // tallest image or diagram that fits on a page, in px
 
 // ---------- Markdown block parser ----------
@@ -175,16 +180,71 @@ export function parseInline(s, st = {}) {
 
 export const plain = (s) => parseInline(s).map((x) => x.text).join('');
 
-export async function markdownToDocx(markdown, { docx, title: fallbackTitle, renderDiagram, theme = {}, loadImage }) {
-  const {
-    Document, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, ShadingType,
-    BorderStyle, AlignmentType, HeadingLevel, TableOfContents, Header, Footer, PageNumber,
-    ImageRun, ExternalHyperlink, InternalHyperlink, Bookmark, LevelFormat, TableLayoutType,
-    VerticalAlign, TabStopType, Tab,
-  } = docx;
-  // Theme colors arrive as #rrggbb; Word wants RRGGBB.
+export const isContents = (b) => b.type === 'heading' && /^(table of )?contents$/i.test(plain(b.text).trim());
+const baseSlug = (t) => plain(t).trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+
+export function analyzeDocument(markdown, fallbackTitle = 'Document') {
+  const md = markdown.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const blocks = parseBlocks(md.split('\n'));
+  const slugCount = new Map();
+  for (const b of blocks) {
+    if (b.type !== 'heading') continue;
+    const base = baseSlug(b.text);
+    const n = slugCount.get(base) || 0;
+    slugCount.set(base, n + 1);
+    b.slug = n ? `${base}-${n}` : base;
+  }
+  const h1s = blocks.filter((b) => b.type === 'heading' && b.level === 1);
+  const titleBlock = h1s.length === 1 ? h1s[0] : null;
+  const afterTitle = titleBlock && blocks[blocks.indexOf(titleBlock) + 1];
+  const metaBlock = afterTitle && afterTitle.type === 'table' && afterTitle.header.length === 2 ? afterTitle : null;
+  const meta = metaBlock ? Object.fromEntries(metaBlock.rows.map((r) => [plain(r[0]).toLowerCase(), plain(r[1] || '')])) : {};
+  const metaVal = (...keys) => keys.map((k) => meta[k.toLowerCase()]).find(Boolean) || '';
+  const titleText = titleBlock ? plain(titleBlock.text) : fallbackTitle;
+  const titleParts = titleText.split(/\s+[-–—]\s+/);
+  const handedBy = metaVal('Handed over by');
+  const handedTo = metaVal('Handed over to');
+  const author = handedBy || metaVal('Author', 'Owner', 'Prepared by');
+  const levels = blocks.filter((b) => b.type === 'heading' && b !== titleBlock).map((b) => b.level);
+  const baseLevel = levels.length ? Math.min(...levels) : 1;
+  const levelOf = (b) => Math.min(4, Math.max(1, b.level - baseLevel + 1));
+  return {
+    blocks,
+    titleBlock,
+    metaBlock,
+    titleText,
+    kicker: titleParts.length > 1 ? titleParts[0] : '',
+    mainTitle: titleParts.length > 1 ? titleParts.slice(1).join(' – ') : titleText,
+    subtitle: metaVal('Document', 'Description', 'Subtitle', 'Summary'),
+    version: metaVal('Version'),
+    date: metaVal('Last Update Date', 'Last Updated', 'Document date', 'Date'),
+    author,
+    footerAuthor: handedBy && handedTo ? `${handedBy} → ${handedTo}` : author,
+    levelOf,
+    contents: blocks.find(isContents) || null,
+    headings: blocks.filter((b) => b.type === 'heading' && b !== titleBlock && !isContents(b))
+      .map((b) => ({ slug: b.slug, text: plain(b.text), level: levelOf(b), line: b.line })),
+  };
+}
+
+export function imageSources(blocks) {
+  const found = new Set();
+  const collect = (text) => { for (const sg of parseInline(text)) if (sg.image && sg.src) found.add(sg.src); };
+  const walk = (list) => {
+    for (const b of list) {
+      if (b.type === 'para' || b.type === 'heading') collect(b.text);
+      else if (b.type === 'list') b.items.forEach((it) => collect(it.text));
+      else if (b.type === 'table') [b.header, ...b.rows].forEach((r) => r.forEach(collect));
+      else if (b.type === 'quote') walk(b.blocks);
+    }
+  };
+  walk(blocks);
+  return [...found];
+}
+
+export function themeColors(theme = {}) {
   const hex = (v, fallback) => (typeof v === 'string' && /^#?[0-9a-f]{6}$/i.test(v) ? v.replace('#', '').toUpperCase() : fallback);
-  const T = {
+  return {
     page: hex(theme.page, 'FFFFFF'), text: hex(theme.text, TEXT), muted: hex(theme.muted, MUTED), link: hex(theme.link, LINK),
     title: hex(theme.title, NAVY), kicker: hex(theme.kicker, ACCENT), subtitle: hex(theme.subtitle, MUTED),
     h1: hex(theme.h1, NAVY), h1Rule: hex(theme.h1Rule, ACCENT), h2: hex(theme.h2, NAVY), h3: hex(theme.h3, ACCENT), h4: hex(theme.h4, '374151'),
@@ -195,11 +255,62 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
     codeText: hex(theme.codeText, '1F2328'), inlineCode: hex(theme.inlineCodeFill, INLINE_CODE_FILL),
     fontHeading: theme.fontHeading || FONT, fontBody: theme.fontBody || FONT,
   };
-  const md = markdown.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const blocks = parseBlocks(md.split('\n'));
-  const notes = [];
+}
 
-  // Render every top-level mermaid block before laying out the document.
+function charDxa(ch, code) {
+  if (code) return 90;
+  if (ch === ' ') return 45;
+  if (/[A-Z]/.test(ch)) return 115;
+  if (/[0-9]/.test(ch)) return 93;
+  if (/[a-z]/.test(ch)) return /[ilfjtr]/.test(ch) ? 50 : 92;
+  return 65;
+}
+const strDxa = (t, code) => [...t].reduce((n, ch) => n + charDxa(ch, code), 0);
+const textWidth = (md) => parseInline(md).reduce((n, s) => n + strDxa(s.text, s.code), 0);
+const longestWord = (md) => parseInline(md).reduce((n, s) => Math.max(n, ...s.text.split(/\s+/).map((w) => strDxa(w, s.code))), 0);
+
+export function columnWidths(rows, total) {
+  const PAD = 280;
+  const ncol = rows[0].length;
+  const desired = [];
+  const minw = [];
+  for (let c = 0; c < ncol; c++) {
+    const col = rows.map((r) => r[c] || '');
+    desired.push(Math.min(total * 0.6, Math.max(...col.map(textWidth)) * 1.05 + PAD));
+    minw.push(Math.max(560, Math.min(total * 0.45, Math.max(...col.map(longestWord)) * 1.05 + PAD)));
+  }
+  let widths;
+  const sumD = desired.reduce((a, b) => a + b, 0);
+  const sumM = minw.reduce((a, b) => a + b, 0);
+  if (sumD <= total) widths = desired.map((d) => (d / sumD) * total);
+  else if (sumM >= total) widths = minw.map((m) => (m / sumM) * total);
+  else {
+    const extra = desired.map((d, c) => Math.max(0, d - minw[c]));
+    const sumE = extra.reduce((a, b) => a + b, 0) || 1;
+    widths = minw.map((m, c) => m + (extra[c] / sumE) * (total - sumM));
+  }
+  widths = widths.map(Math.floor);
+  widths[ncol - 1] += total - widths.reduce((a, b) => a + b, 0);
+  return widths;
+}
+
+export function fitImage(img, maxWidth = CONTENT_PX) {
+  let w = img.docWidth && img.docWidth !== 'auto' ? (CONTENT_PX * img.docWidth) / 100 : img.width;
+  w = Math.min(w, maxWidth);
+  let h = (w * img.height) / img.width;
+  if (h > MAX_IMAGE_H) { w = (w * MAX_IMAGE_H) / h; h = MAX_IMAGE_H; }
+  return { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) };
+}
+
+export function fitDiagram(d) {
+  const w = Math.min(CONTENT_PX, Math.round(d.width * 0.62));
+  const h = Math.round((w * d.height) / d.width);
+  const scale = Math.min(1, MAX_IMAGE_H / h);
+  return { width: Math.round(w * scale), height: Math.round(h * scale) };
+}
+
+export async function loadResources(blocks, { renderDiagram, loadImage }) {
+  const notes = [];
   const diagrams = new Map();
   for (const b of blocks) {
     if (b.type !== 'mermaid') continue;
@@ -207,36 +318,43 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
     if (diagrams.has(code)) continue;
     try { diagrams.set(code, await renderDiagram(code)); } catch (e) { diagrams.set(code, { error: String(e.message || e).split('\n')[0] }); }
   }
-
-  // Load every image the text refers to, at full resolution, before laying out the document.
   const images = new Map();
-  const collect = (text) => { for (const sg of parseInline(text)) if (sg.image && sg.src && !images.has(sg.src)) images.set(sg.src, null); };
-  const walk = (list) => {
-    for (const b of list) {
-      if (b.type === 'para' || b.type === 'heading') collect(b.text);
-      else if (b.type === 'list') b.items.forEach((it) => collect(it.text));
-      else if (b.type === 'table') [b.header, ...b.rows].forEach((r) => r.forEach(collect));
-      else if (b.type === 'quote') walk(b.blocks);
-    }
-  };
-  walk(blocks);
-  for (const src of images.keys()) {
+  for (const src of imageSources(blocks)) {
     try { images.set(src, loadImage ? await loadImage(src) : null); } catch (e) { images.set(src, { error: String(e.message || e).split('\n')[0] }); }
     const img = images.get(src);
     if (!img || img.error) notes.push(`Image ${src} could not be added${img && img.error ? ` (${img.error})` : ''}; its description is shown instead.`);
   }
+  return { diagrams, images, notes };
+}
 
-  // ---------- Bookmarks for internal links (GitHub-style slugs) ----------
-  const baseSlug = (t) => plain(t).trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
-  const slugCount = new Map();
-  const bookmarks = new Map(); // slug -> bookmark name
+const MM_TWIPS = 1440 / 25.4;
+const MM_PX = 96 / 25.4;
+const MM_EMU = 36000;
+const WORD_NUMBER_FORMATS = { decimal: 'DECIMAL', 'lower-roman': 'LOWER_ROMAN', 'upper-roman': 'UPPER_ROMAN', 'lower-letter': 'LOWER_LETTER', 'upper-letter': 'UPPER_LETTER' };
+const FIELD_NUMBER_FORMATS = { 'lower-roman': 'roman', 'upper-roman': 'ROMAN', 'lower-letter': 'alphabetic', 'upper-letter': 'ALPHABETIC' };
+
+export async function markdownToDocx(markdown, {
+  docx, title: fallbackTitle, renderDiagram, theme = {}, loadImage, layout = normalizeLayout({}), assets = {}, fileName = '',
+}) {
+  const {
+    Document, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, ShadingType,
+    BorderStyle, AlignmentType, HeadingLevel, TableOfContents, Header, Footer, PageNumber,
+    ImageRun, ExternalHyperlink, InternalHyperlink, Bookmark, LevelFormat, TableLayoutType,
+    VerticalAlign, TabStopType, Tab, SimpleField, NumberFormat, TextWrappingType,
+    HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, HorizontalPositionAlign, VerticalPositionAlign,
+  } = docx;
+  const T = themeColors(theme);
+  const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
+  const info = analyzeDocument(markdown, fallbackTitle || 'Document');
+  const { blocks, titleBlock, metaBlock } = info;
+  const { diagrams, images, notes } = await loadResources(blocks, { renderDiagram, loadImage });
+  const features = layout.features;
+  const tocDepth = features.toc.depth;
+
+  const bookmarks = new Map();
   const usedNames = new Set();
   for (const b of blocks) {
     if (b.type !== 'heading') continue;
-    const base = baseSlug(b.text);
-    const n = slugCount.get(base) || 0;
-    slugCount.set(base, n + 1);
-    b.slug = n ? `${base}-${n}` : base; // GitHub numbers repeated headings: x, x-1, x-2
     let name = ('bm_' + b.slug.replace(/[^A-Za-z0-9_]/g, '_')).slice(0, 40);
     for (let k = 2; usedNames.has(name); k++) name = name.slice(0, 36) + '_' + k;
     usedNames.add(name);
@@ -244,20 +362,14 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
   }
   const missingLinks = new Set();
 
-  // ---------- Inline -> docx runs ----------
-  // Images keep their full resolution; only the size they are shown at is fitted to the page.
   function imageRun(seg, maxWidth = CONTENT_PX) {
     const img = images.get(seg.src);
     if (!img || img.error) return new TextRun({ text: `[Image: ${seg.alt || seg.src}]`, italics: true, color: T.muted });
-    let w = img.docWidth && img.docWidth !== 'auto' ? (CONTENT_PX * img.docWidth) / 100 : img.width;
-    w = Math.min(w, maxWidth);
-    let h = (w * img.height) / img.width;
-    if (h > MAX_IMAGE_H) { w = (w * MAX_IMAGE_H) / h; h = MAX_IMAGE_H; }
     return new ImageRun({
       type: img.type,
       data: img.data,
       fallback: img.fallback,
-      transformation: { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) },
+      transformation: fitImage(img, maxWidth),
       altText: { name: seg.src.split('/').pop(), description: seg.alt || '', title: seg.title || seg.alt || '' },
     });
   }
@@ -295,54 +407,14 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
     return out;
   }
 
-  // ---------- Tables ----------
   const border = (color = T.rule, size = 4) => ({ style: BorderStyle.SINGLE, size, color });
   const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'auto' };
   const cellBorders = { top: border(), bottom: border(), left: border(), right: border() };
 
-  // Approximate rendered width in DXA of 9 pt Calibri / 8 pt Consolas text.
-  function charDxa(ch, code) {
-    if (code) return 90;
-    if (ch === ' ') return 45;
-    if (/[A-Z]/.test(ch)) return 115;
-    if (/[0-9]/.test(ch)) return 93;
-    if (/[a-z]/.test(ch)) return /[ilfjtr]/.test(ch) ? 50 : 92;
-    return 65;
-  }
-  const strDxa = (t, code) => [...t].reduce((n, ch) => n + charDxa(ch, code), 0);
-  const textWidth = (md) => parseInline(md).reduce((n, s) => n + strDxa(s.text, s.code), 0);
-  const longestWord = (md) => parseInline(md).reduce((n, s) =>
-    Math.max(n, ...s.text.split(/\s+/).map((w) => strDxa(w, s.code))), 0);
-
-  function columnWidths(rows, total) {
-    const PAD = 280; // cell margins plus slack
-    const ncol = rows[0].length;
-    const desired = [];
-    const minw = [];
-    for (let c = 0; c < ncol; c++) {
-      const col = rows.map((r) => r[c] || '');
-      desired.push(Math.min(total * 0.6, Math.max(...col.map(textWidth)) * 1.05 + PAD));
-      minw.push(Math.max(560, Math.min(total * 0.45, Math.max(...col.map(longestWord)) * 1.05 + PAD)));
-    }
-    let widths;
-    const sumD = desired.reduce((a, b) => a + b, 0);
-    const sumM = minw.reduce((a, b) => a + b, 0);
-    if (sumD <= total) widths = desired.map((d) => (d / sumD) * total);
-    else if (sumM >= total) widths = minw.map((m) => (m / sumM) * total);
-    else {
-      const extra = desired.map((d, c) => Math.max(0, d - minw[c]));
-      const sumE = extra.reduce((a, b) => a + b, 0) || 1;
-      widths = minw.map((m, c) => m + (extra[c] / sumE) * (total - sumM));
-    }
-    widths = widths.map(Math.floor);
-    widths[ncol - 1] += total - widths.reduce((a, b) => a + b, 0);
-    return widths;
-  }
-
   function buildTable(b, total = CONTENT_W) {
-    const all = [b.header, ...b.rows];
+    const all = b.header ? [b.header, ...b.rows] : b.rows;
     const widths = columnWidths(all, total);
-    const keyCol = b.header.length === 2;
+    const keyCol = all[0].length === 2;
     const align = (a) => (a === 'center' ? AlignmentType.CENTER : a === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT);
     const cell = (text, c, opts) => new TableCell({
       width: { size: widths[c], type: WidthType.DXA },
@@ -356,14 +428,14 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
         children: runs(text, { size: 18, bold: opts.bold, color: opts.color, noCodeFill: true, maxImageWidth: widths[c] / 15 - 14 }),
       })],
     });
-    const headerRow = new TableRow({
+    const headerRows = b.header ? [new TableRow({
       tableHeader: true,
       cantSplit: true,
-      children: b.header.map((t, c) => cell(t, c, { fill: T.th, color: T.thText, bold: true, header: true })),
-    });
+      children: b.header.map((t, c) => cell(t, c, { fill: T.th, color: T.thText, bold: true })),
+    })] : [];
     const bodyRows = b.rows.map((r, ri) => new TableRow({
       cantSplit: true,
-      children: b.header.map((_, c) => cell(r[c] || '', c, {
+      children: all[0].map((_, c) => cell(r[c] || '', c, {
         fill: keyCol && c === 0 ? T.key : ri % 2 === 1 ? T.band : undefined,
         bold: keyCol && c === 0 ? true : undefined,
       })),
@@ -372,11 +444,10 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
       width: { size: total, type: WidthType.DXA },
       columnWidths: widths,
       layout: TableLayoutType.FIXED,
-      rows: [headerRow, ...bodyRows],
+      rows: [...headerRows, ...bodyRows],
     });
   }
 
-  // Single-cell box used for code blocks and callouts.
   function box(children, { fill, borders, total = CONTENT_W, margins, cantSplit = true }) {
     return new Table({
       width: { size: total, type: WidthType.DXA },
@@ -413,7 +484,6 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
     });
   }
 
-  // ---------- Lists ----------
   let listInstance = 0;
   function listParas(b, inBox = false) {
     const inst = ++listInstance;
@@ -424,21 +494,14 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
     }));
   }
 
-  // ---------- Diagrams ----------
   let diagramIdx = 0;
   function diagram(b) {
     diagramIdx++;
     const d = diagrams.get(b.lines.join('\n').trim());
     if (!d || d.error) {
-      // Diagram could not be rendered: show its source instead.
       notes.push(`Diagram ${diagramIdx} could not be drawn (${d ? d.error : 'not rendered'}); it is included as code.`);
       return [codeBlock(b.lines), spacer(200)];
     }
-    const w = Math.min(CONTENT_PX, Math.round(d.width * 0.62));
-    let h = Math.round((w * d.height) / d.width);
-    const maxH = 860; // keep tall diagrams within one page
-    const scale = Math.min(1, maxH / h);
-    h = Math.round(h * scale);
     return [new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 120, after: 200 },
@@ -446,13 +509,12 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
       children: [new ImageRun({
         type: 'png',
         data: d.data,
-        transformation: { width: Math.round(w * scale), height: h },
+        transformation: fitDiagram(d),
         altText: { title: `Diagram ${diagramIdx}`, description: `Diagram ${diagramIdx}`, name: `diagram-${diagramIdx}` },
       })],
     })];
   }
 
-  // ---------- Callout (blockquote) ----------
   function callout(b, total = CONTENT_W) {
     const inner = total - 220 - 200;
     const children = [];
@@ -474,55 +536,68 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
     });
   }
 
-  // ---------- Front matter (cover) ----------
-  // A single H1 is the document title; a two-column table right after it is the metadata block.
-  const h1s = blocks.filter((b) => b.type === 'heading' && b.level === 1);
-  const titleBlock = h1s.length === 1 ? h1s[0] : null;
-  const afterTitle = titleBlock && blocks[blocks.indexOf(titleBlock) + 1];
-  const metaBlock = afterTitle && afterTitle.type === 'table' && afterTitle.header.length === 2 ? afterTitle : null;
-  const meta = metaBlock ? Object.fromEntries(metaBlock.rows.map((r) => [plain(r[0]).toLowerCase(), plain(r[1] || '')])) : {};
-  const metaVal = (...keys) => keys.map((k) => meta[k.toLowerCase()]).find(Boolean) || '';
-
-  const titleText = titleBlock ? plain(titleBlock.text) : (fallbackTitle || 'Document');
-  const titleParts = titleText.split(/\s+[-–—]\s+/);
-  const kicker = titleParts.length > 1 ? titleParts[0] : '';
-  const mainTitle = titleParts.length > 1 ? titleParts.slice(1).join(' – ') : titleText;
-  const subtitle = metaVal('Document', 'Description', 'Subtitle', 'Summary');
-  const version = metaVal('Version');
-  const date = metaVal('Last Update Date', 'Last Updated', 'Document date', 'Date');
-  const handedBy = metaVal('Handed over by');
-  const handedTo = metaVal('Handed over to');
-  const author = handedBy || metaVal('Author', 'Owner', 'Prepared by');
-
-  const cover = [];
-  if (titleBlock) {
-    if (kicker) cover.push(new Paragraph({ spacing: { before: 2600, after: 120 }, children: [new TextRun({ text: kicker.toUpperCase(), bold: true, color: T.kicker, size: 26, characterSpacing: 40, font: T.fontHeading })] }));
-    cover.push(new Paragraph({ spacing: { before: kicker ? 0 : 2600, after: 160 }, children: [new TextRun({ text: mainTitle, bold: true, color: T.title, size: 60, font: T.fontHeading })] }));
-    cover.push(new Paragraph({
-      spacing: { before: 0, after: 600 },
+  function titleParas(onCover) {
+    const top = onCover ? 2600 : 0;
+    const out = [];
+    if (info.kicker) out.push(new Paragraph({ spacing: { before: top, after: 120 }, children: [new TextRun({ text: info.kicker.toUpperCase(), bold: true, color: T.kicker, size: 26, characterSpacing: 40, font: T.fontHeading })] }));
+    out.push(new Paragraph({ spacing: { before: info.kicker ? 0 : top, after: 160 }, children: [new TextRun({ text: info.mainTitle, bold: true, color: T.title, size: onCover ? 60 : 48, font: T.fontHeading })] }));
+    out.push(new Paragraph({
+      spacing: { before: 0, after: onCover ? 600 : 360 },
       border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: T.h1Rule, space: 12 } },
-      children: subtitle ? [new TextRun({ text: subtitle, color: T.subtitle, size: 28 })] : [],
+      children: info.subtitle ? [new TextRun({ text: info.subtitle, color: T.subtitle, size: 28 })] : [],
     }));
-    if (metaBlock) cover.push(buildTable(metaBlock));
+    if (metaBlock) out.push(buildTable(metaBlock));
+    if (!onCover) out.push(spacer(240));
+    return out;
   }
 
-  // ---------- Body ----------
-  // Shallowest section heading becomes Heading 1 (each starts on a new page).
-  const sectionLevels = blocks.filter((b) => b.type === 'heading' && b !== titleBlock).map((b) => b.level);
-  const baseLevel = sectionLevels.length ? Math.min(...sectionLevels) : 1;
-  const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
-  const isContents = (b) => b.type === 'heading' && /^(table of )?contents$/i.test(plain(b.text).trim());
+  const sectionTitle = (text, pageBreakBefore) => new Paragraph({
+    pageBreakBefore,
+    keepNext: true,
+    spacing: { before: 0, after: 240 },
+    border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: T.h1Rule, space: 4 } },
+    children: [new TextRun({ text, bold: true, color: T.h1, size: 32, font: T.fontHeading })],
+  });
+  const subTitle = (text) => new Paragraph({
+    keepNext: true,
+    spacing: { before: 280, after: 120 },
+    children: [new TextRun({ text, bold: true, color: T.h2, size: 24, font: T.fontHeading })],
+  });
+  const tocField = () => new TableOfContents('Contents', { hyperlink: true, headingStyleRange: `1-${tocDepth}` });
 
+  function controlBlock(pageBreakBefore) {
+    const c = features.control;
+    const { details, history, team } = controlTables(c, info);
+    const out = [sectionTitle(c.title || 'Document control', pageBreakBefore)];
+    if (details) out.push(buildTable(details));
+    if (history) out.push(subTitle('Version history'), buildTable(history));
+    if (team) out.push(subTitle('Team'), buildTable(team));
+    out.push(spacer(200));
+    return out;
+  }
+
+  const useCover = Boolean(titleBlock) && layout.cover;
+  const cover = useCover ? titleParas(true) : [];
   const body = [];
-  let pendingBreak = cover.length > 0; // first body element starts after the cover page
-  let skipLevel = 0; // inside a Markdown "Contents" list, replaced by a Word TOC
-  // Paragraphs carry their own page break; other elements get an empty breaking paragraph first.
+  let pendingBreak = cover.length > 0;
+  let contentStarted = false;
   const takeBreak = (extra) => { const brk = pendingBreak || extra; pendingBreak = false; return brk || undefined; };
   function push(...els) {
     if (takeBreak(false)) body.push(new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 0 }, children: [] }));
     body.push(...els);
   }
 
+  if (titleBlock && !useCover) body.push(...titleParas(false));
+  if (features.control.enabled) {
+    body.push(...controlBlock(takeBreak(false)));
+    pendingBreak = true;
+  }
+  if (features.toc.enabled && !info.contents) {
+    body.push(sectionTitle(features.toc.title || 'Contents', takeBreak(false)), tocField());
+    pendingBreak = true;
+  }
+
+  let skipLevel = 0;
   for (let bi = 0; bi < blocks.length; bi++) {
     const b = blocks[bi];
     const next = blocks[bi + 1];
@@ -533,31 +608,25 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
     }
     if (isContents(b)) {
       skipLevel = b.level;
-      body.push(new Paragraph({
-        pageBreakBefore: takeBreak(body.length > 0),
-        spacing: { before: 0, after: 240 },
-        border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: T.h1Rule, space: 4 } },
-        children: [new TextRun({ text: plain(b.text), bold: true, color: T.h1, size: 32, font: T.fontHeading })],
-      }));
-      body.push(new TableOfContents('Contents', { hyperlink: true, headingStyleRange: '1-3' }));
+      body.push(sectionTitle(plain(b.text), takeBreak(body.length > 0)), tocField());
+      pendingBreak = true;
       continue;
     }
     switch (b.type) {
       case 'hr':
         break;
       case 'heading': {
-        const lvl = Math.min(4, Math.max(1, b.level - baseLevel + 1));
+        const lvl = info.levelOf(b);
         const name = bookmarks.get(b.slug);
         const children = runs(b.text, { noCodeFill: true, heading: true });
         body.push(new Paragraph({
           heading: HEADINGS[lvl - 1],
-          pageBreakBefore: lvl === 1 ? takeBreak(body.length > 0) : takeBreak(false),
+          pageBreakBefore: takeBreak(lvl === 1 && layout.sectionBreaks && contentStarted),
           children: name ? [new Bookmark({ id: name, children })] : children,
         }));
         break;
       }
       case 'para': {
-        // A paragraph that is only an image becomes a centered figure, with its title as the caption.
         const parts = parseInline(b.text).filter((sg) => sg.image || sg.br || sg.text.trim());
         if (parts.length === 1 && parts[0].image) {
           const fig = parts[0];
@@ -588,61 +657,143 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
         push(callout(b), spacer(200));
         break;
     }
+    if (b.type !== 'hr') contentStarted = true;
   }
-  if (!body.length && !cover.length) body.push(new Paragraph({ children: [] }));
+  if (!body.length) body.push(new Paragraph({ children: [] }));
 
-  // ---------- Header / footer ----------
-  const small = { size: 16, color: T.muted };
-  const headerRight = [version && `Version ${version}`, date].filter(Boolean).join('  ·  ');
-  const footerLeft = handedBy && handedTo ? `${handedBy} → ${handedTo}` : author;
-  const header = new Header({
-    children: [new Paragraph({
-      tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W }],
-      border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: T.rule, space: 4 } },
-      children: [
-        new TextRun({ text: kicker ? `${kicker} – ${mainTitle}` : mainTitle, ...small }),
-        new TextRun({ children: [new Tab(), headerRight], ...small }),
-      ],
-    })],
-  });
-  const footer = new Footer({
-    children: [new Paragraph({
-      tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W }],
-      border: { top: { style: BorderStyle.SINGLE, size: 4, color: T.rule, space: 4 } },
-      children: [
-        new TextRun({ text: footerLeft, ...small }),
-        new TextRun({ children: [new Tab(), 'Page ', PageNumber.CURRENT, ' of ', PageNumber.TOTAL_PAGES], ...small }),
-      ],
-    })],
-  });
-  const emptyHF = { header: new Header({ children: [new Paragraph({ children: [] })] }), footer: new Footer({ children: [new Paragraph({ children: [] })] }) };
+  const values = templateValues(info, layout, fileName);
+  const numbers = layout.pageNumbers;
 
-  // ---------- Document ----------
+  function floatingImage(img, top, name) {
+    return new ImageRun({
+      type: img.type,
+      data: img.data,
+      fallback: img.fallback,
+      transformation: { width: Math.max(1, Math.round(img.width * MM_PX)), height: Math.max(1, Math.round(img.height * MM_PX)) },
+      floating: {
+        horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: Math.round(img.x * MM_EMU) },
+        verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: Math.round((top + img.y) * MM_EMU) },
+        allowOverlap: true,
+        wrap: { type: TextWrappingType.NONE },
+      },
+      altText: { name, description: name, title: name },
+    });
+  }
+
+  function watermarkRun() {
+    const wm = assets.watermark;
+    if (!wm) return null;
+    return new ImageRun({
+      type: 'png',
+      data: wm.data,
+      transformation: { width: Math.max(1, Math.round(wm.width * MM_PX)), height: Math.max(1, Math.round(wm.height * MM_PX)) },
+      floating: {
+        horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, align: HorizontalPositionAlign.CENTER },
+        verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, align: VerticalPositionAlign.CENTER },
+        allowOverlap: true,
+        behindDocument: true,
+        wrap: { type: TextWrappingType.NONE },
+      },
+      altText: { name: 'Watermark', description: 'Watermark', title: 'Watermark' },
+    });
+  }
+
+  function pageNumberRuns(size) {
+    return pageLabelParts(numbers.format).map((part) => {
+      if (part === '{n}') return new TextRun({ children: [PageNumber.CURRENT], size });
+      if (part !== '{total}') return new TextRun({ text: part, size });
+      if (numbers.style === 'decimal') return new TextRun({ children: [PageNumber.TOTAL_PAGES], size });
+      return new SimpleField(`NUMPAGES \\* ${FIELD_NUMBER_FORMATS[numbers.style]} \\* MERGEFORMAT`, formatNumber(1, numbers.style));
+    });
+  }
+
+  function bandParagraph(kind, { content = true, watermark = false } = {}) {
+    const cfg = layout[kind];
+    const size = Math.round(cfg.size * 2);
+    const slotRuns = content ? bandSlots(layout, kind, values).map(({ text, pageNumber }) => [
+      ...(text ? [new TextRun({ text, size })] : []),
+      ...(text && pageNumber ? [new TextRun({ text: '  ·  ', size })] : []),
+      ...(pageNumber ? pageNumberRuns(size) : []),
+    ]) : [[], [], []];
+    const hasText = slotRuns.some((r) => r.length);
+    const pictures = content ? (assets[kind] || []).map((img, i) => floatingImage(img, BANDS[kind].top, `${kind === 'header' ? 'Header' : 'Footer'} image ${i + 1}`)) : [];
+    const mark = watermark ? watermarkRun() : null;
+    if (!hasText && !pictures.length && !mark) return null;
+    const [left, center, right] = slotRuns;
+    const tab = () => new TextRun({ children: [new Tab()], size });
+    const rule = { style: BorderStyle.SINGLE, size: 4, color: T.rule, space: 4 };
+    return new Paragraph({
+      style: kind === 'header' ? 'HeaderBand' : 'FooterBand',
+      tabStops: [{ type: TabStopType.CENTER, position: Math.round(CONTENT_W / 2) }, { type: TabStopType.RIGHT, position: CONTENT_W }],
+      border: hasText && cfg.line ? (kind === 'header' ? { bottom: rule } : { top: rule }) : undefined,
+      children: [
+        ...(mark ? [mark] : []),
+        ...pictures,
+        ...left,
+        ...(center.length || right.length ? [tab()] : []),
+        ...center,
+        ...(right.length ? [tab()] : []),
+        ...right,
+      ],
+    });
+  }
+
+  const makeHeader = (opts) => new Header({ children: [bandParagraph('header', { ...opts, watermark: true }) || new Paragraph({ children: [] })] });
+  const makeFooter = (opts) => new Footer({ children: [bandParagraph('footer', opts) || new Paragraph({ children: [] })] });
+
   const heading = (id, name, size, color, before, after, outlineLevel, extra = {}) => ({
     id, name, basedOn: 'Normal', next: 'Normal', quickFormat: true,
     run: { font: T.fontHeading, size, bold: true, color },
     paragraph: { spacing: { before, after }, keepNext: true, keepLines: true, outlineLevel, ...extra },
   });
+  const bandStyle = (id, name, kind) => ({
+    id, name, basedOn: 'Normal', next: 'Normal',
+    run: { size: Math.round(layout[kind].size * 2), color: T.muted, font: T.fontBody },
+    paragraph: { spacing: { before: 0, after: 0, line: 240 } },
+  });
+  const tocStyle = (id, name, run, paragraph) => ({
+    id, name, basedOn: 'Normal', next: 'Normal', run,
+    paragraph: { ...paragraph, tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W, leader: 'dot' }] },
+  });
+
+  const page = {
+    size: { width: PAGE_W, height: PAGE_H },
+    margin: {
+      top: Math.round(PAGE_MM.top * MM_TWIPS), bottom: Math.round(PAGE_MM.bottom * MM_TWIPS), left: MARGIN_X, right: MARGIN_X,
+      header: Math.round(PAGE_MM.header * MM_TWIPS), footer: Math.round(PAGE_MM.footer * MM_TWIPS),
+    },
+  };
+  const sections = [{
+    properties: {
+      titlePage: cover.length > 0,
+      page: { ...page, pageNumbers: { start: numbers.start, formatType: NumberFormat[WORD_NUMBER_FORMATS[numbers.style]] } },
+    },
+    headers: { default: makeHeader(), first: makeHeader({ content: false }) },
+    footers: { default: makeFooter(), first: makeFooter({ content: false }) },
+    children: [...cover, ...body],
+  }];
 
   const doc = new Document({
     background: T.page !== 'FFFFFF' ? { color: T.page } : undefined,
-    creator: author || undefined,
-    title: titleText,
-    subject: subtitle || undefined,
-    description: version ? `Version ${version}` : undefined,
+    creator: info.author || undefined,
+    title: info.titleText,
+    subject: info.subtitle || undefined,
+    description: info.version ? `Version ${info.version}` : undefined,
     styles: {
       default: {
         document: { run: { font: T.fontBody, size: 21, color: T.text }, paragraph: { spacing: { after: 140, line: 276 } } },
         hyperlink: { run: { color: T.link, underline: { type: 'single', color: T.link } } },
       },
       paragraphStyles: [
-        heading('Heading1', 'Heading 1', 32, T.h1, 0, 240, 0, { border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: T.h1Rule, space: 4 } } }),
+        heading('Heading1', 'Heading 1', 32, T.h1, 360, 240, 0, { border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: T.h1Rule, space: 4 } } }),
         heading('Heading2', 'Heading 2', 26, T.h2, 300, 120, 1),
         heading('Heading3', 'Heading 3', 22, T.h3, 240, 100, 2),
         heading('Heading4', 'Heading 4', 21, T.h4, 200, 80, 3),
-        { id: 'TOC1', name: 'toc 1', basedOn: 'Normal', next: 'Normal', run: { bold: true, color: T.h1 }, paragraph: { spacing: { before: 110, after: 20, line: 240 }, tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W, leader: 'dot' }] } },
-        { id: 'TOC2', name: 'toc 2', basedOn: 'Normal', next: 'Normal', paragraph: { indent: { left: 280 }, spacing: { before: 0, after: 10, line: 240 }, tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W, leader: 'dot' }] } },
-        { id: 'TOC3', name: 'toc 3', basedOn: 'Normal', next: 'Normal', run: { size: 19, color: T.muted }, paragraph: { indent: { left: 560 }, spacing: { before: 0, after: 0, line: 240 }, tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_W, leader: 'dot' }] } },
+        bandStyle('HeaderBand', 'Header Band', 'header'),
+        bandStyle('FooterBand', 'Footer Band', 'footer'),
+        tocStyle('TOC1', 'toc 1', { bold: true, color: T.h1 }, { spacing: { before: 110, after: 20, line: 240 } }),
+        tocStyle('TOC2', 'toc 2', {}, { indent: { left: 280 }, spacing: { before: 0, after: 10, line: 240 } }),
+        tocStyle('TOC3', 'toc 3', { size: 19, color: T.muted }, { indent: { left: 560 }, spacing: { before: 0, after: 0, line: 240 } }),
       ],
     },
     numbering: {
@@ -665,20 +816,9 @@ export async function markdownToDocx(markdown, { docx, title: fallbackTitle, ren
         },
       ],
     },
-    sections: [{
-      properties: {
-        titlePage: cover.length > 0,
-        page: {
-          size: { width: PAGE_W, height: PAGE_H },
-          margin: { top: 1418, bottom: 1247, left: MARGIN_X, right: MARGIN_X, header: 680, footer: 600 },
-        },
-      },
-      headers: { default: header, first: emptyHF.header },
-      footers: { default: footer, first: emptyHF.footer },
-      children: [...cover, ...body],
-    }],
+    sections,
   });
 
   if (missingLinks.size) notes.push(`Links to missing sections were left as plain text: ${[...missingLinks].join(', ')}`);
-  return { doc, notes, hasToc: blocks.some(isContents) };
+  return { doc, notes, hasToc: Boolean(info.contents) || features.toc.enabled };
 }

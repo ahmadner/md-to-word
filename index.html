@@ -46,6 +46,7 @@
     <li><code>mermaid</code> code blocks become diagrams; tables, lists, code and notes are styled.</li>
     <li>Add images of any common type, including iPhone HEIC and TIFF, edit them, and get them in Word at full resolution.</li>
     <li>Pick a theme or your own 60-30-10 colors and fonts; they apply to the preview and every export.</li>
+    <li>Design the header and footer with text and movable images, choose a page number style, and add a contents page, a document control table or a watermark.</li>
     <li>Your latest changes are kept as a draft in this browser.</li>
   </ul>
 
@@ -71,6 +72,7 @@
     <button class="btn" id="newBtn" type="button" data-icon="new" title="Start a blank document"><span class="label">New</span></button>
     <button class="btn" id="imagesBtn" type="button" data-icon="images" aria-expanded="false" aria-controls="imagesPanel" title="Images in this document"><span class="label">Images</span></button>
     <button class="btn" id="themeBtn" type="button" data-icon="palette" aria-expanded="false" aria-controls="themePanel" title="Theme: colors and fonts"><span class="label">Theme</span></button>
+    <button class="btn" id="layoutBtn" type="button" data-icon="layout" aria-expanded="false" aria-controls="layoutPanel" title="Page layout: header, footer, page numbers and features"><span class="label">Layout</span></button>
     <div class="menu-wrap">
       <button class="btn primary" id="exportBtn" type="button" data-icon="download" aria-haspopup="menu" aria-expanded="false"><span class="label">Export</span></button>
       <div class="menu" id="exportMenu" role="menu" hidden>
@@ -78,7 +80,7 @@
         <button type="button" role="menuitem" data-export="md">Markdown<small>.md file with your edits (Ctrl+S)</small></button>
         <button type="button" role="menuitem" data-export="zip">Markdown + images<small>.zip with the .md file and its images folder</small></button>
         <button type="button" role="menuitem" data-export="html">Web page<small>.html file that opens in any browser</small></button>
-        <button type="button" role="menuitem" data-export="pdf">PDF<small>Print, then choose “Save as PDF”</small></button>
+        <button type="button" role="menuitem" data-export="pdf">PDF<small>.pdf file with the same layout as Word</small></button>
       </div>
     </div>
   </header>
@@ -177,6 +179,17 @@
         <button type="button" class="btn" id="themeExport" title="Save this theme as a .json file">Export</button>
         <button type="button" class="btn" id="themeImport" title="Load a theme .json file">Import</button>
         <input type="file" id="themeFile" accept=".json,application/json" hidden>
+      </div>
+    </aside>
+
+    <aside class="side-panel layout-panel" id="layoutPanel" aria-label="Page layout" hidden>
+      <div class="tp-head">
+        <strong>Page layout</strong>
+        <button type="button" class="tp-close" data-close="layout" aria-label="Close layout panel">×</button>
+      </div>
+      <div class="tp-body" id="layoutBody"></div>
+      <div class="tp-foot">
+        <button type="button" class="btn" id="layoutReset" title="Back to the default header, footer, page numbers and features">Reset</button>
       </div>
     </aside>
   </div>
