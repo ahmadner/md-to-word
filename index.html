@@ -26,7 +26,7 @@
         <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
       </svg>
       <strong>Drop a Markdown file here</strong>
-      <span>or click to choose a .md file, a .zip with its images, or images (Markdown up to 5 MB)</span>
+      <span>or click to choose a .md file, a project .zip, or images (Markdown up to 5 MB)</span>
       <input type="file" id="file" multiple>
     </label>
 
@@ -46,6 +46,7 @@
     <li><code>mermaid</code> code blocks become diagrams; tables, lists, code and notes are styled.</li>
     <li>Add images of any common type, including iPhone HEIC and TIFF, edit them, and get them in Word at full resolution.</li>
     <li>Pick a theme or your own 60-30-10 colors and fonts; they apply to the preview and every export.</li>
+    <li>Design the header and footer with text and movable images, choose a page number style, and add a contents page, a document control table or a watermark.</li>
     <li>Your latest changes are kept as a draft in this browser.</li>
   </ul>
 
@@ -66,19 +67,21 @@
       <button type="button" data-view="split" aria-pressed="false">Split</button>
       <button type="button" data-view="preview" aria-pressed="false">Preview</button>
     </div>
-    <button class="btn" id="openBtn" type="button" data-icon="open" title="Open a Markdown file, a .zip with images, or images"><span class="label">Open</span></button>
+    <button class="btn" id="openBtn" type="button" data-icon="open" title="Open a Markdown file, a project .zip, or images"><span class="label">Open</span></button>
     <input type="file" id="openFile" multiple hidden>
     <button class="btn" id="newBtn" type="button" data-icon="new" title="Start a blank document"><span class="label">New</span></button>
     <button class="btn" id="imagesBtn" type="button" data-icon="images" aria-expanded="false" aria-controls="imagesPanel" title="Images in this document"><span class="label">Images</span></button>
     <button class="btn" id="themeBtn" type="button" data-icon="palette" aria-expanded="false" aria-controls="themePanel" title="Theme: colors and fonts"><span class="label">Theme</span></button>
+    <button class="btn" id="layoutBtn" type="button" data-icon="layout" aria-expanded="false" aria-controls="layoutPanel" title="Page layout: header, footer, page numbers and features"><span class="label">Layout</span></button>
     <div class="menu-wrap">
       <button class="btn primary" id="exportBtn" type="button" data-icon="download" aria-haspopup="menu" aria-expanded="false"><span class="label">Export</span></button>
       <div class="menu" id="exportMenu" role="menu" hidden>
         <button type="button" role="menuitem" data-export="docx">Word document<small>.docx with cover page, contents and diagrams</small></button>
         <button type="button" role="menuitem" data-export="md">Markdown<small>.md file with your edits (Ctrl+S)</small></button>
-        <button type="button" role="menuitem" data-export="zip">Markdown + images<small>.zip with the .md file and its images folder</small></button>
+        <label class="menu-check"><input type="checkbox" id="mdTags"> Keep align and page break tags in the .md file</label>
+        <button type="button" role="menuitem" data-export="zip">Project<small>.zip with the text, images, layout and theme; open it here to keep editing</small></button>
         <button type="button" role="menuitem" data-export="html">Web page<small>.html file that opens in any browser</small></button>
-        <button type="button" role="menuitem" data-export="pdf">PDF<small>Print, then choose “Save as PDF”</small></button>
+        <button type="button" role="menuitem" data-export="pdf">PDF<small>.pdf file with the same layout as Word</small></button>
       </div>
     </div>
   </header>
@@ -101,6 +104,13 @@
     <button type="button" data-cmd="table" data-icon="table" title="Table"></button>
     <button type="button" data-cmd="diagram" data-icon="diagram" title="Diagram (Mermaid)"></button>
     <button type="button" data-cmd="image" data-icon="image" title="Image (or paste / drop images)"></button>
+    <span class="sep"></span>
+    <button type="button" data-cmd="alignLeft" data-icon="alignLeft" data-align="left" aria-pressed="false" title="Align left the selected lines (click again to remove)"></button>
+    <button type="button" data-cmd="alignCenter" data-icon="alignCenter" data-align="center" aria-pressed="false" title="Center the selected lines (click again to remove)"></button>
+    <button type="button" data-cmd="alignRight" data-icon="alignRight" data-align="right" aria-pressed="false" title="Align right the selected lines (click again to remove)"></button>
+    <button type="button" data-cmd="alignJustify" data-icon="alignJustify" data-align="justify" aria-pressed="false" title="Justify the selected lines (click again to remove)"></button>
+    <span class="sep"></span>
+    <button type="button" data-cmd="pagebreak" data-icon="pagebreak" title="Page break (the next title starts on a new page)"></button>
   </div>
 
   <div class="panes" id="panes" data-view="split">
@@ -177,6 +187,17 @@
         <button type="button" class="btn" id="themeExport" title="Save this theme as a .json file">Export</button>
         <button type="button" class="btn" id="themeImport" title="Load a theme .json file">Import</button>
         <input type="file" id="themeFile" accept=".json,application/json" hidden>
+      </div>
+    </aside>
+
+    <aside class="side-panel layout-panel" id="layoutPanel" aria-label="Page layout" hidden>
+      <div class="tp-head">
+        <strong>Page layout</strong>
+        <button type="button" class="tp-close" data-close="layout" aria-label="Close layout panel">×</button>
+      </div>
+      <div class="tp-body" id="layoutBody"></div>
+      <div class="tp-foot">
+        <button type="button" class="btn" id="layoutReset" title="Back to the default header, footer, page numbers and features">Reset</button>
       </div>
     </aside>
   </div>
