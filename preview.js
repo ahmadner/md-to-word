@@ -125,6 +125,7 @@ export function renderPreview(markdown, { image = () => null, layout = normalize
         return `<figure class="diagram" data-diagram="${i}"></figure>`;
       }
       case 'quote': return `<div class="callout">${b.blocks.map((x) => block(x, true)).join('')}</div>`;
+      case 'pagebreak': return inQuote ? '' : '<div class="page-break" role="separator" aria-label="Page break"><span>Page break</span></div>';
       default: return '';
     }
   };

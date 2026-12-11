@@ -330,9 +330,14 @@ export async function markdownToPdf(markdown, {
         case 'code': content.push(codeBlock(b.lines)); break;
         case 'mermaid': content.push(diagram(b)); break;
         case 'quote': content.push(callout(b)); break;
+        case 'pagebreak': {
+          const previous = content[content.length - 1];
+          if (previous && !previous.pageBreak) previous.pageBreak = 'after';
+          break;
+        }
         default: break;
       }
-      if (b.type !== 'hr') contentStarted = true;
+      if (b.type !== 'hr' && b.type !== 'pagebreak') contentStarted = true;
     }
     if (!content.length) content.push({ text: '' });
     const lastNode = content[content.length - 1];

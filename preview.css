@@ -48,6 +48,10 @@
 .doc .band-text .s-right { text-align: right; }
 .doc .band-img { position: absolute; height: auto; max-width: none; }
 
+/* Manual page break */
+.doc .page-break { display: flex; align-items: center; gap: 10px; margin: 20px 0; color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.doc .page-break::before, .doc .page-break::after { content: ""; flex: 1; border-top: 1px dashed var(--rule); }
+
 /* Document control */
 .doc .doc-control { margin: 0 0 36px; padding-bottom: 24px; border-bottom: 1px dashed var(--rule); }
 .doc .doc-control .toc-title { display: block; }
@@ -107,6 +111,7 @@
   .doc.section-breaks .toc, .doc.section-breaks .doc-control { break-after: page; }
   .doc.section-breaks h2.wl1 { break-before: page; margin-top: 0; }
   .doc .page-band { display: none; }
+  .doc .page-break { break-after: page; margin: 0; height: 0; overflow: hidden; }
   .doc h2, .doc h3, .doc h4, .doc h5 { break-after: avoid; }
   .doc tr, .doc pre.code, .doc .callout, .doc .diagram { break-inside: avoid; }
   .doc thead { display: table-header-group; }

@@ -159,6 +159,7 @@ The converter recognises a small set of document conventions on top of ordinary 
 | ` ```mermaid ` | A rendered diagram, centred. A diagram with a syntax error is exported as a code block and reported |
 | `![alt](path "Caption")` | An image at full resolution. Alone in its paragraph it becomes a centred figure with the `"title"` as an italic caption underneath |
 | `---` | Dropped — section breaks come from the heading rules instead |
+| `<!-- pagebreak -->` (or `\newpage`) | A page break: whatever follows, such as a chosen title, starts on a new page. The toolbar's page break button puts one above the line the cursor is on |
 
 ### Cover-page keys
 
