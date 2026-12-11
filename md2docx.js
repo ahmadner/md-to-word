@@ -544,12 +544,12 @@ export async function markdownToDocx(markdown, {
     if (info.kicker) out.push(new Paragraph({ spacing: { before: top, after: 120 }, children: [new TextRun({ text: info.kicker.toUpperCase(), bold: true, color: T.kicker, size: 26, characterSpacing: 40, font: T.fontHeading })] }));
     out.push(new Paragraph({ spacing: { before: info.kicker ? 0 : top, after: 160 }, children: [new TextRun({ text: info.mainTitle, bold: true, color: T.title, size: onCover ? 60 : 48, font: T.fontHeading })] }));
     out.push(new Paragraph({
-      spacing: { before: 0, after: onCover ? 600 : 360 },
+      spacing: { before: 0, after: onCover ? 600 : 120 },
       border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: T.h1Rule, space: 12 } },
       children: info.subtitle ? [new TextRun({ text: info.subtitle, color: T.subtitle, size: 28 })] : [],
     }));
     if (metaBlock) out.push(buildTable(metaBlock));
-    if (!onCover) out.push(spacer(240));
+    if (!onCover && metaBlock) out.push(spacer(240));
     return out;
   }
 

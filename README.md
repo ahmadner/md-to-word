@@ -150,7 +150,7 @@ The converter recognises a small set of document conventions on top of ordinary 
 
 | In the Markdown | In the Word document and the preview |
 |-----------------|--------------------------------------|
-| A **single** `# Title` | Becomes the cover page. Text before a ` - ` (or en/em dash) becomes the small upper-case kicker above the title |
+| A **single** `# Title` | Becomes the title block at the top of page 1, or a cover page when *Cover page* is on in the Layout panel. Text before a ` - ` (or en/em dash) becomes the small upper-case kicker above the title |
 | A **two-column table immediately after** the title | Becomes the cover details table. Recognised keys also fill the subtitle, header and footer — see below |
 | `## Contents` or `## Table of Contents` | Replaced by a real Word TOC field (levels 1–3, hyperlinked). Any hand-written list under that heading is dropped |
 | The shallowest section heading level | Becomes **Heading 1**; the levels below it map to Heading 2–4 (anything deeper is clamped to 4). Sections flow on, unless *Start main sections on a new page* is switched on |
@@ -302,7 +302,7 @@ the same way to the preview, the Word file, the PDF and the web page.
 
 | Section | What it does |
 |---------|--------------|
-| **Pages** | *Cover page* puts the `# Title` block on a page of its own (off: it heads the first page). *Start main sections on a new page* adds a page break before every Heading 1 and after the contents and document control table (off by default, so everything flows and a one-page document stays one page) |
+| **Pages** | *Cover page* puts the `# Title` block on a page of its own (off by default: the title heads the first page and the text follows straight after it). *Start main sections on a new page* adds a page break before every Heading 1 and after the contents and document control table (off by default, so everything flows and a one-page document stays one page) |
 | **Header / Footer** | Left, center and right text with fields (pick them from the **+ Field** list beside each box), a text size, a divider line, and images you drag into place on a scaled page strip (arrow keys nudge the selected image by 1 mm, Shift by 5 mm). Each image has its own width and opacity. Images are placed in millimetres from the page corner, so Word and PDF put them in exactly the same spot |
 | **Page numbers** | Position (header or footer, left / center / right), format (`Page 1 of 9`, `Page 1`, `1`, `1 / 9`, `– 1 –`), numerals (1, i, I, a, A) and the starting number. The cover counts as page one but shows no number |
 | **Table of contents** | Adds a contents page with one to three heading levels. A `## Contents` heading in the text is used instead when there is one |
