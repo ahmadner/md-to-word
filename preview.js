@@ -46,8 +46,10 @@ function table(b) {
   return `<div class="table-wrap"><table${keyCol ? ' class="kv"' : ''}>${head}<tbody>${rows}</tbody></table></div>`;
 }
 
+const alignAttr = (a) => (a ? ` style="text-align:${a}"` : '');
+
 // Items carry a nesting level (0-2) and their own list type, as in the Word numbering.
-function list(items, attr = '') {
+function list(items, align = '') {
   let html = '';
   const types = []; // ordered flag of each open list
   for (const it of items) {
@@ -63,7 +65,7 @@ function list(items, attr = '') {
         types.push(it.ordered);
       }
     }
-    html += `<li${attr}>${inline(it.text)}`;
+    html += `<li${alignAttr(it.align || align)}>${inline(it.text)}`;
   }
   while (types.length) html += '</li>' + (types.pop() ? '</ol>' : '</ul>');
   return html;
@@ -100,8 +102,7 @@ export function renderPreview(markdown, { image = () => null, layout = normalize
   const features = layout.features;
   const headings = info.headings.map((h) => ({ id: h.slug, text: h.text, level: h.level, line: h.line }));
   const diagrams = [];
-  const alignAttr = (a) => (a ? ` style="text-align:${a}"` : '');
-  const bodyAlign = (b) => alignAttr(b.align || (layout.textAlign === 'left' ? '' : layout.textAlign));
+  const bodyAlign = (b) => b.align || (layout.textAlign === 'left' ? '' : layout.textAlign);
 
   const block = (b, inQuote = false) => {
     switch (b.type) {
@@ -116,7 +117,7 @@ export function renderPreview(markdown, { image = () => null, layout = normalize
           const f = parts[0];
           return `<figure class="figure"${alignAttr(b.align)}>${imageTag(f)}${f.title ? `<figcaption>${esc(f.title)}</figcaption>` : ''}</figure>`;
         }
-        return `<p${bodyAlign(b)}>${inline(b.text)}</p>`;
+        return `<p${alignAttr(bodyAlign(b))}>${inline(b.text)}</p>`;
       }
       case 'list': return list(b.items, bodyAlign(b));
       case 'table': return table(b);
@@ -141,10 +142,11 @@ export function renderPreview(markdown, { image = () => null, layout = normalize
   const values = templateValues(info, layout, fileName);
   const out = [bandHtml(layout, 'header', values, assetUrl)];
   if (titleBlock) {
+    const titleAlign = alignAttr(titleBlock.align);
     out.push(`<header class="cover${layout.cover ? '' : ' inline'}">` +
-      (info.kicker ? `<div class="kicker">${esc(info.kicker)}</div>` : '') +
-      `<h1 id="${esc(titleBlock.slug)}">${esc(info.mainTitle)}</h1>` +
-      (info.subtitle ? `<p class="subtitle">${esc(info.subtitle)}</p>` : '') +
+      (info.kicker ? `<div class="kicker"${titleAlign}>${esc(info.kicker)}</div>` : '') +
+      `<h1 id="${esc(titleBlock.slug)}"${titleAlign}>${esc(info.mainTitle)}</h1>` +
+      (info.subtitle ? `<p class="subtitle"${titleAlign}>${esc(info.subtitle)}</p>` : '') +
       (metaBlock ? table(metaBlock) : '') +
       '</header>');
     if (layout.cover) out.push('<div class="page-break" role="separator" aria-label="End of the cover page"><span>End of the cover page</span></div>');
