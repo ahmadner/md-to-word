@@ -56,8 +56,9 @@ const fenceRe = /^\s*(```+|~~~+)\s*([\w+-]*)/;
 const headingRe = /^\s{0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/;
 const hrRe = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const quoteRe = /^\s{0,3}>/;
+const pageBreakRe = /^\s{0,3}(<!--\s*page\s*-?break\s*-->|\\(newpage|pagebreak))\s*$/i;
 const isTableStart = (lines, i) => lines[i].includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && isSep(lines[i + 1]);
-const isBlockStart = (lines, i) => fenceRe.test(lines[i]) || headingRe.test(lines[i]) || hrRe.test(lines[i]) ||
+const isBlockStart = (lines, i) => fenceRe.test(lines[i]) || pageBreakRe.test(lines[i]) || headingRe.test(lines[i]) || hrRe.test(lines[i]) ||
   quoteRe.test(lines[i]) || lines[i].trim().startsWith('|') || isTableStart(lines, i);
 
 export function parseBlocks(lines) {
@@ -83,6 +84,7 @@ export function parseBlocks(lines) {
       continue;
     }
     if (hrRe.test(line)) { blocks.push({ type: 'hr' }); i++; continue; }
+    if (pageBreakRe.test(line)) { blocks.push({ type: 'pagebreak' }); i++; continue; }
     if (isTableStart(lines, i)) {
       const header = splitRow(line);
       const aligns = splitRow(lines[i + 1]).map((c) =>
@@ -615,6 +617,9 @@ export async function markdownToDocx(markdown, {
     switch (b.type) {
       case 'hr':
         break;
+      case 'pagebreak':
+        pendingBreak = pendingBreak || body.length > 0;
+        break;
       case 'heading': {
         const lvl = info.levelOf(b);
         const name = bookmarks.get(b.slug);
@@ -657,7 +662,7 @@ export async function markdownToDocx(markdown, {
         push(callout(b), spacer(200));
         break;
     }
-    if (b.type !== 'hr') contentStarted = true;
+    if (b.type !== 'hr' && b.type !== 'pagebreak') contentStarted = true;
   }
   if (!body.length) body.push(new Paragraph({ children: [] }));
 
