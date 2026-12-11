@@ -1,5 +1,5 @@
 // Markdown workspace: open a file, edit it with a live preview, export it as Word, Markdown, HTML or PDF.
-import { markdownToDocx, analyzeDocument } from './md2docx.js';
+import { markdownToDocx, analyzeDocument, alignRe } from './md2docx.js';
 import { markdownToPdf } from './md2pdf.js';
 import { renderPreview } from './preview.js';
 import { diagramSvg, readySvg, diagramPng, setDiagramTheme } from './diagrams.js';
@@ -103,6 +103,10 @@ const ICONS = {
   flipv: '<path d="M21 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/>',
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   layout: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18"/><path d="M3 16h18"/><path d="M8 11.5h8"/>',
+  alignLeft: '<path d="M21 6H3"/><path d="M15 12H3"/><path d="M17 18H3"/>',
+  alignCenter: '<path d="M21 6H3"/><path d="M17 12H7"/><path d="M19 18H5"/>',
+  alignRight: '<path d="M21 6H3"/><path d="M21 12H9"/><path d="M21 18H7"/>',
+  alignJustify: '<path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/>',
   pagebreak: '<path d="M6 3v5h12V3"/><path d="M6 21v-5h12v5"/><path d="M3 12h2"/><path d="M9 12h2"/><path d="M15 12h2"/><path d="M21 12h-2"/>',
   palette: '<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2C19.48 16.39 22 13.89 22 10.84 21.97 6.01 17.46 2 12 2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="7.5" r="1"/>',
 };
@@ -443,6 +447,26 @@ function insertBlock(block, selectFrom = 0, selectLength = 0) {
   replaceRange(s, e, pre + block + post, start, start + selectLength);
 }
 
+const blockEdgeRe = /^\s{0,3}(#{1,6}\s|```|~~~|<!--)/;
+
+function alignBlock(kind) {
+  const { value, selectionStart: s, selectionEnd: e } = editor;
+  const lines = value.split('\n');
+  let row = value.slice(0, s).split('\n').length - 1;
+  while (row > 0 && lines[row].trim() && !blockEdgeRe.test(lines[row]) && lines[row - 1].trim() && !blockEdgeRe.test(lines[row - 1])) row--;
+  const start = lines.slice(0, row).reduce((n, l) => n + l.length + 1, 0);
+  const prev = row > 0 ? alignRe.exec(lines[row - 1]) : null;
+  const marker = `<!-- align: ${kind} -->\n`;
+  if (!prev) {
+    replaceRange(start, start, marker, s + marker.length, e + marker.length);
+    return;
+  }
+  const from = start - lines[row - 1].length - 1;
+  const text = prev[1].toLowerCase() === kind ? '' : marker;
+  const shift = text.length - (start - from);
+  replaceRange(from, start, text, s + shift, e + shift);
+}
+
 const commands = {
   heading() {
     const { from, to, lines } = selectedLines();
@@ -476,6 +500,10 @@ const commands = {
     insertBlock(`\`\`\`mermaid\n${body}\n\`\`\``, 11, body.length);
   },
   image: () => imagePicker.click(),
+  alignLeft: () => alignBlock('left'),
+  alignCenter: () => alignBlock('center'),
+  alignRight: () => alignBlock('right'),
+  alignJustify: () => alignBlock('justify'),
   pagebreak() {
     const { value, selectionStart: s } = editor;
     const lineStart = value.lastIndexOf('\n', s - 1) + 1;

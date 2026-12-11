@@ -30,6 +30,8 @@ export async function markdownToPdf(markdown, {
   pdfMake, title: fallbackTitle, renderDiagram, theme = {}, loadImage, layout = normalizeLayout({}), assets = {}, fileName = '',
 }) {
   const T = Object.fromEntries(Object.entries(themeColors(theme)).map(([k, v]) => [k, /^[0-9A-F]{6}$/.test(v) ? `#${v}` : v]));
+  const bodyAlign = (b) => ({ alignment: b.align || layout.textAlign });
+  const headingAlign = (b) => (b.align ? { alignment: b.align } : {});
   const info = analyzeDocument(markdown, fallbackTitle || 'Document');
   const { blocks, titleBlock, metaBlock } = info;
   const { diagrams, images, notes } = await loadResources(blocks, { renderDiagram, loadImage });
@@ -153,10 +155,11 @@ export async function markdownToPdf(markdown, {
     };
   }
 
-  function list(items) {
+  function list(b) {
+    const extra = bodyAlign(b);
     const roots = [];
     const open = [];
-    for (const it of items) {
+    for (const it of b.items) {
       const level = Math.min(it.level, open.length);
       open.length = Math.min(open.length, level + 1);
       let cur = open[level];
@@ -168,7 +171,7 @@ export async function markdownToPdf(markdown, {
         open[level] = cur;
         open.length = level + 1;
       }
-      cur.items.push({ ...rich(it.text), margin: [0, 0, 0, 3] });
+      cur.items.push({ ...rich(it.text, {}, extra), margin: [0, 0, 0, 3] });
     }
     return roots.map((node, i) => ({ ...node, margin: [0, 0, 0, i === roots.length - 1 ? 7 : 0] }));
   }
@@ -191,9 +194,9 @@ export async function markdownToPdf(markdown, {
     const inner = total - 21 - 1.5;
     const children = [];
     for (const ib of b.blocks) {
-      if (ib.type === 'para') children.push({ ...rich(ib.text, { maxImageWidth: inner / PX }), margin: [0, 0, 0, 5] });
-      else if (ib.type === 'heading') children.push({ ...rich(ib.text, { bold: true }), margin: [0, 0, 0, 5] });
-      else if (ib.type === 'list') children.push(...list(ib.items));
+      if (ib.type === 'para') children.push({ ...rich(ib.text, { maxImageWidth: inner / PX }, bodyAlign(ib)), margin: [0, 0, 0, 5] });
+      else if (ib.type === 'heading') children.push({ ...rich(ib.text, { bold: true }, headingAlign(ib)), margin: [0, 0, 0, 5] });
+      else if (ib.type === 'list') children.push(...list(ib));
       else if (ib.type === 'table') children.push(table(ib, inner));
       else if (ib.type === 'code' || ib.type === 'mermaid') children.push(codeBlock(ib.lines, inner));
       else if (ib.type === 'quote') children.push(callout(ib, inner));
@@ -298,7 +301,7 @@ export async function markdownToPdf(markdown, {
           const lvl = info.levelOf(b);
           const base = { heading: true, noCodeFill: true, bold: true, fontSize: SIZES[`h${lvl}`], color: T[`h${lvl}`] };
           const node = {
-            ...rich(b.text, base),
+            ...rich(b.text, base, headingAlign(b)),
             id: `h-${b.slug}`,
             headlineLevel: lvl,
             fontSize: base.fontSize,
@@ -316,15 +319,15 @@ export async function markdownToPdf(markdown, {
           if (parts.length === 1 && parts[0].image) {
             const fig = parts[0];
             const img = imageNode(fig);
-            content.push({ ...img, alignment: 'center', margin: [0, 6, 0, fig.title ? 3 : 10], headlineLevel: fig.title ? 9 : undefined });
-            if (fig.title) content.push({ text: fig.title, italics: true, color: T.muted, fontSize: 9.5, alignment: 'center', margin: [0, 0, 0, 11] });
+            content.push({ ...img, alignment: b.align || 'center', margin: [0, 6, 0, fig.title ? 3 : 10], headlineLevel: fig.title ? 9 : undefined });
+            if (fig.title) content.push({ text: fig.title, italics: true, color: T.muted, fontSize: 9.5, alignment: b.align || 'center', margin: [0, 0, 0, 11] });
             break;
           }
           const leadsIn = /:$/.test(b.text) || (next && ['table', 'code', 'mermaid', 'list'].includes(next.type) && b.text.length < 200);
-          content.push({ ...rich(b.text), margin: [0, 0, 0, 7], headlineLevel: leadsIn ? 9 : undefined });
+          content.push({ ...rich(b.text, {}, bodyAlign(b)), margin: [0, 0, 0, 7], headlineLevel: leadsIn ? 9 : undefined });
           break;
         }
-        case 'list': content.push(...list(b.items)); break;
+        case 'list': content.push(...list(b)); break;
         case 'table': content.push(table(b)); break;
         case 'code': content.push(codeBlock(b.lines)); break;
         case 'mermaid': content.push(diagram(b)); break;

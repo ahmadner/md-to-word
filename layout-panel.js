@@ -1,5 +1,5 @@
 import {
-  FEATURES, TOKENS, PAGE_FORMATS, NUMBER_STYLES, NUMBER_POSITIONS, STATUSES, CLASSIFICATIONS, WATERMARK_ANGLES,
+  FEATURES, TOKENS, PAGE_FORMATS, NUMBER_STYLES, TEXT_ALIGNS, NUMBER_POSITIONS, STATUSES, CLASSIFICATIONS, WATERMARK_ANGLES,
   HISTORY_COLUMNS, TEAM_COLUMNS, BANDS, PAGE_MM, defaultLayout, layoutAssetIds,
 } from './layout.js';
 import { bandHtml } from './preview.js';
@@ -140,6 +140,8 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
         <h3>Pages</h3>
         ${toggle('cover', layout.cover, 'Cover page', 'A single # Title and the table under it get a page of their own. Off puts the title at the top of the first page.')}
         ${toggle('sectionBreaks', layout.sectionBreaks, 'Start main sections on a new page', 'Also puts the contents and the document control table on pages of their own. Off keeps everything flowing.')}
+        ${select('textAlign', options(TEXT_ALIGNS, layout.textAlign), 'Body text')}
+        <p class="tp-note">Sets the alignment of paragraphs and lists. The align buttons in the editor change one block.</p>
       </section>
       <section><h3>Header</h3>${bandEditor('header')}</section>
       <section><h3>Footer</h3>${bandEditor('footer')}
