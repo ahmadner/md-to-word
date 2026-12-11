@@ -145,7 +145,7 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
       </section>
       <section><h3>Header</h3>${bandEditor('header')}</section>
       <section><h3>Footer</h3>${bandEditor('footer')}
-        <p class="tp-note">Pick a field from <strong>+ Field</strong> to insert it at the cursor. A part between · separators is left out when its fields are empty.</p>
+        <p class="tp-note">Pick a field from <strong>+ Field</strong> to insert it at the cursor. A part between · separators is left out when its fields are empty. Write <code>[text](https://…)</code> for a link; <code>mailto:</code> and <code>tel:</code> links work too.</p>
       </section>
       <section>
         <h3>Page numbers</h3>

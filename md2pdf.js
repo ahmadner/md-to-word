@@ -350,8 +350,12 @@ export async function markdownToPdf(markdown, {
       if (currentPage <= coverPages) return null;
       const cfg = layout[kind];
       const label = pageLabel(currentPage - 1 + numbers.start, pageCount, numbers);
-      const slots = bandSlots(layout, kind, values).map(({ text, pageNumber }) => [text, pageNumber ? label : ''].filter(Boolean).join('  ·  '));
-      if (!slots.some(Boolean)) return null;
+      const slots = bandSlots(layout, kind, values).map(({ parts, text, pageNumber }) => {
+        if (!text && !pageNumber) return '';
+        const runs = parts.map((p) => (p.link ? { text: p.text, link: p.link, color: T.link, decoration: 'underline' } : p.text));
+        return [...runs, ...(text && pageNumber ? ['  ·  '] : []), ...(pageNumber ? [label] : [])];
+      });
+      if (!slots.some((s) => s.length)) return null;
       const [left, center, right] = slots;
       const columns = center
         ? [{ text: left, width: '*' }, { text: center, width: '*', alignment: 'center' }, { text: right, width: '*', alignment: 'right' }]

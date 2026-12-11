@@ -4,7 +4,7 @@ import { parseInline, plain, isContents, analyzeDocument, imageSources } from '.
 import { BANDS, PAGE_MM, normalizeLayout, templateValues, bandSlots, pageLabel, controlTables } from './layout.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const safeHref = (href) => (/^(https?:|mailto:|#)/i.test(href) ? href : null);
+const safeHref = (href) => (/^(https?:|mailto:|tel:|#)/i.test(href) ? href : null);
 const safeImageSrc = (src) => (/^(blob:|https?:|data:image\/)/i.test(src) ? src : null);
 const pct = (v) => `${Math.round(v * 1000) / 1000}%`;
 
@@ -76,9 +76,15 @@ const codeBlock = (lines) => `<pre class="code"><code>${esc(lines.join('\n'))}</
 export function bandHtml(layout, kind, values, assetUrl, { editable = false } = {}) {
   const cfg = layout[kind];
   const label = pageLabel(layout.pageNumbers.start, layout.pageNumbers.start, layout.pageNumbers);
-  const texts = bandSlots(layout, kind, values).map(({ slot, text, pageNumber }) => ({ slot, text: [text, pageNumber ? label : ''].filter(Boolean).join('  ·  ') }));
-  const hasText = texts.some((t) => t.text);
-  const slots = texts.map(({ slot, text }) => `<span class="s-${slot}">${esc(text)}</span>`);
+  const texts = bandSlots(layout, kind, values).map(({ slot, parts, text, pageNumber }) => ({
+    slot,
+    html: [
+      parts.map((p) => (p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${esc(p.text)}</a>` : esc(p.text))).join(''),
+      pageNumber ? esc(label) : '',
+    ].filter(Boolean).join('  ·  '),
+  }));
+  const hasText = texts.some((t) => t.html);
+  const slots = texts.map(({ slot, html }) => `<span class="s-${slot}">${html}</span>`);
   const images = cfg.images.map((img, i) => {
     const url = safeImageSrc(assetUrl(img.id) || '');
     if (!url) return '';
