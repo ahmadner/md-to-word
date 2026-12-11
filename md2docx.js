@@ -742,8 +742,10 @@ export async function markdownToDocx(markdown, {
   function bandParagraph(kind, { content = true, watermark = false } = {}) {
     const cfg = layout[kind];
     const size = Math.round(cfg.size * 2);
-    const slotRuns = content ? bandSlots(layout, kind, values).map(({ text, pageNumber }) => [
-      ...(text ? [new TextRun({ text, size })] : []),
+    const slotRuns = content ? bandSlots(layout, kind, values).map(({ parts, text, pageNumber }) => [
+      ...parts.map((p) => (p.link
+        ? new ExternalHyperlink({ link: p.link, children: [new TextRun({ text: p.text, size, color: T.link, underline: {} })] })
+        : new TextRun({ text: p.text, size }))),
       ...(text && pageNumber ? [new TextRun({ text: '  ·  ', size })] : []),
       ...(pageNumber ? pageNumberRuns(size) : []),
     ]) : [[], [], []];

@@ -231,13 +231,32 @@ export function pageLabel(n, total, { format, style }) {
   return pageLabelParts(format).map((p) => (p === '{n}' ? formatNumber(n, style) : p === '{total}' ? formatNumber(total, style) : p)).join('');
 }
 
+export const safeLink = (url) => (/^(https?:|mailto:|tel:)/i.test(url) ? url : null);
+
+export function linkParts(text) {
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(/\[([^\]]+)\]\(([^)]*)\)/g)) {
+    if (m.index > last) parts.push({ text: text.slice(last, m.index) });
+    const url = m[2].trim();
+    parts.push({ text: m[1], link: safeLink(/^tel:/i.test(url) ? url.replace(/\s/g, '') : url.replace(/\s/g, '%20')) || undefined });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+}
+
 export function bandSlots(layout, kind, values) {
   const numbers = layout.pageNumbers;
-  return SLOTS.map((slot) => ({
-    slot,
-    text: fillTemplate(layout[kind][slot], values),
-    pageNumber: numbers.enabled && numbers.position === `${kind}-${slot}`,
-  }));
+  return SLOTS.map((slot) => {
+    const parts = linkParts(fillTemplate(layout[kind][slot], values));
+    return {
+      slot,
+      parts,
+      text: parts.map((p) => p.text).join(''),
+      pageNumber: numbers.enabled && numbers.position === `${kind}-${slot}`,
+    };
+  });
 }
 
 export const escapeMarkdown = (s) => String(s).replace(/[\\`*_[\]()#|>-]/g, '\\$&');
