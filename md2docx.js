@@ -56,18 +56,27 @@ const fenceRe = /^\s*(```+|~~~+)\s*([\w+-]*)/;
 const headingRe = /^\s{0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/;
 const hrRe = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const quoteRe = /^\s{0,3}>/;
+export const alignRe = /^\s{0,3}<!--\s*align\s*:?\s*(left|center|right|justify)\s*-->\s*$/i;
 const pageBreakRe = /^\s{0,3}(<!--\s*page\s*-?break\s*-->|\\(newpage|pagebreak))\s*$/i;
 const isTableStart = (lines, i) => lines[i].includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && isSep(lines[i + 1]);
-const isBlockStart = (lines, i) => fenceRe.test(lines[i]) || pageBreakRe.test(lines[i]) || headingRe.test(lines[i]) || hrRe.test(lines[i]) ||
+const isBlockStart = (lines, i) => fenceRe.test(lines[i]) || pageBreakRe.test(lines[i]) || alignRe.test(lines[i]) || headingRe.test(lines[i]) || hrRe.test(lines[i]) ||
   quoteRe.test(lines[i]) || lines[i].trim().startsWith('|') || isTableStart(lines, i);
 
 export function parseBlocks(lines) {
   const blocks = [];
+  let align = null;
+  let alignAt = 0;
+  const attachAlign = () => {
+    while (alignAt < blocks.length && blocks[alignAt].type === 'pagebreak') alignAt++;
+    if (align && alignAt < blocks.length) { blocks[alignAt].align = align; align = null; }
+  };
   let i = 0;
   while (i < lines.length) {
+    attachAlign();
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
     let m;
+    if ((m = alignRe.exec(line))) { align = m[1].toLowerCase(); alignAt = blocks.length; i++; continue; }
     if ((m = fenceRe.exec(line))) {
       const fence = m[1];
       const lang = m[2].toLowerCase();
@@ -130,6 +139,7 @@ export function parseBlocks(lines) {
     if (!para.length) para.push(lines[i++].trim()); // stray line that looks like a block start but isn't one
     blocks.push({ type: 'para', text: para.join(' ') });
   }
+  attachAlign();
   return blocks;
 }
 
@@ -346,6 +356,8 @@ export async function markdownToDocx(markdown, {
     HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, HorizontalPositionAlign, VerticalPositionAlign,
   } = docx;
   const T = themeColors(theme);
+  const ALIGNMENTS = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED };
+  const alignOf = (a) => ALIGNMENTS[a] || AlignmentType.LEFT;
   const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
   const info = analyzeDocument(markdown, fallbackTitle || 'Document');
   const { blocks, titleBlock, metaBlock } = info;
@@ -490,6 +502,7 @@ export async function markdownToDocx(markdown, {
   function listParas(b, inBox = false) {
     const inst = ++listInstance;
     return b.items.map((it, idx) => new Paragraph({
+      alignment: alignOf(b.align || layout.textAlign),
       numbering: { reference: it.ordered ? 'numbers' : 'bullets', level: it.level, instance: it.ordered ? inst : undefined },
       spacing: { before: 0, after: idx === b.items.length - 1 && !inBox ? 140 : 60 },
       children: runs(it.text),
@@ -521,8 +534,8 @@ export async function markdownToDocx(markdown, {
     const inner = total - 220 - 200;
     const children = [];
     for (const ib of b.blocks) {
-      if (ib.type === 'para') children.push(new Paragraph({ spacing: { before: 0, after: 100 }, children: runs(ib.text, { maxImageWidth: inner / 15 }) }));
-      else if (ib.type === 'heading') children.push(new Paragraph({ spacing: { before: 0, after: 100 }, children: runs(ib.text, { bold: true }) }));
+      if (ib.type === 'para') children.push(new Paragraph({ alignment: alignOf(ib.align || layout.textAlign), spacing: { before: 0, after: 100 }, children: runs(ib.text, { maxImageWidth: inner / 15 }) }));
+      else if (ib.type === 'heading') children.push(new Paragraph({ alignment: alignOf(ib.align), spacing: { before: 0, after: 100 }, children: runs(ib.text, { bold: true }) }));
       else if (ib.type === 'list') children.push(...listParas(ib, true));
       else if (ib.type === 'table') { children.push(spacer(80)); children.push(buildTable(ib, inner)); children.push(spacer(60)); }
       else if (ib.type === 'code' || ib.type === 'mermaid') { children.push(codeBlock(ib.lines, inner)); children.push(spacer(60)); }
@@ -626,6 +639,7 @@ export async function markdownToDocx(markdown, {
         const children = runs(b.text, { noCodeFill: true, heading: true });
         body.push(new Paragraph({
           heading: HEADINGS[lvl - 1],
+          alignment: b.align ? alignOf(b.align) : undefined,
           pageBreakBefore: takeBreak(lvl === 1 && layout.sectionBreaks && contentStarted),
           children: name ? [new Bookmark({ id: name, children })] : children,
         }));
@@ -636,14 +650,14 @@ export async function markdownToDocx(markdown, {
         if (parts.length === 1 && parts[0].image) {
           const fig = parts[0];
           body.push(new Paragraph({
-            pageBreakBefore: takeBreak(false), alignment: AlignmentType.CENTER, keepLines: true, keepNext: fig.title ? true : undefined,
+            pageBreakBefore: takeBreak(false), alignment: alignOf(b.align || 'center'), keepLines: true, keepNext: fig.title ? true : undefined,
             spacing: { before: 120, after: fig.title ? 60 : 200 }, children: [imageRun(fig)],
           }));
-          if (fig.title) body.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 220 }, children: [new TextRun({ text: fig.title, italics: true, color: T.muted, size: 19 })] }));
+          if (fig.title) body.push(new Paragraph({ alignment: alignOf(b.align || 'center'), spacing: { before: 0, after: 220 }, children: [new TextRun({ text: fig.title, italics: true, color: T.muted, size: 19 })] }));
           break;
         }
         const leadsIn = /:$/.test(b.text) || (next && ['table', 'code', 'mermaid', 'list'].includes(next.type) && b.text.length < 200);
-        body.push(new Paragraph({ pageBreakBefore: takeBreak(false), keepNext: leadsIn || undefined, children: runs(b.text) }));
+        body.push(new Paragraph({ pageBreakBefore: takeBreak(false), alignment: alignOf(b.align || layout.textAlign), keepNext: leadsIn || undefined, children: runs(b.text) }));
         break;
       }
       case 'list':

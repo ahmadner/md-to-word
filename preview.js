@@ -47,7 +47,7 @@ function table(b) {
 }
 
 // Items carry a nesting level (0-2) and their own list type, as in the Word numbering.
-function list(items) {
+function list(items, attr = '') {
   let html = '';
   const types = []; // ordered flag of each open list
   for (const it of items) {
@@ -63,7 +63,7 @@ function list(items) {
         types.push(it.ordered);
       }
     }
-    html += `<li>${inline(it.text)}`;
+    html += `<li${attr}>${inline(it.text)}`;
   }
   while (types.length) html += '</li>' + (types.pop() ? '</ol>' : '</ul>');
   return html;
@@ -100,23 +100,25 @@ export function renderPreview(markdown, { image = () => null, layout = normalize
   const features = layout.features;
   const headings = info.headings.map((h) => ({ id: h.slug, text: h.text, level: h.level, line: h.line }));
   const diagrams = [];
+  const alignAttr = (a) => (a ? ` style="text-align:${a}"` : '');
+  const bodyAlign = (b) => alignAttr(b.align || (layout.textAlign === 'left' ? '' : layout.textAlign));
 
   const block = (b, inQuote = false) => {
     switch (b.type) {
       case 'heading': {
-        if (inQuote) return `<p><strong>${inline(b.text)}</strong></p>`;
+        if (inQuote) return `<p${alignAttr(b.align)}><strong>${inline(b.text)}</strong></p>`;
         const lvl = levelOf(b);
-        return `<h${lvl + 1} id="${esc(b.slug)}" class="wl${lvl}">${inline(b.text)}</h${lvl + 1}>`;
+        return `<h${lvl + 1} id="${esc(b.slug)}" class="wl${lvl}"${alignAttr(b.align)}>${inline(b.text)}</h${lvl + 1}>`;
       }
       case 'para': {
         const parts = parseInline(b.text).filter((s) => s.image || s.br || s.text.trim());
         if (parts.length === 1 && parts[0].image) {
           const f = parts[0];
-          return `<figure class="figure">${imageTag(f)}${f.title ? `<figcaption>${esc(f.title)}</figcaption>` : ''}</figure>`;
+          return `<figure class="figure"${alignAttr(b.align)}>${imageTag(f)}${f.title ? `<figcaption>${esc(f.title)}</figcaption>` : ''}</figure>`;
         }
-        return `<p>${inline(b.text)}</p>`;
+        return `<p${bodyAlign(b)}>${inline(b.text)}</p>`;
       }
-      case 'list': return list(b.items);
+      case 'list': return list(b.items, bodyAlign(b));
       case 'table': return table(b);
       case 'code': return codeBlock(b.lines);
       case 'mermaid': {

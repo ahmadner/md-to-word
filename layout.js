@@ -26,6 +26,8 @@ export const PAGE_FORMATS = {
   dash: '– {n} –',
 };
 
+export const TEXT_ALIGNS = { left: 'Left', center: 'Center', right: 'Right', justify: 'Justify' };
+
 export const NUMBER_STYLES = {
   decimal: '1, 2, 3',
   'lower-roman': 'i, ii, iii',
@@ -71,6 +73,7 @@ const FEATURE_DEFAULTS = {
 export const DEFAULT_LAYOUT = Object.freeze({
   cover: false,
   sectionBreaks: false,
+  textAlign: 'left',
   header: { left: '{title}', center: '', right: 'Version {version} · {date}', size: 8, line: true, images: [] },
   footer: { left: '{author}', center: '', right: '', size: 8, line: true, images: [] },
   pageNumbers: { enabled: true, position: 'footer-right', format: 'page-of', style: 'decimal', start: 1 },
@@ -126,6 +129,7 @@ export function normalizeLayout(raw) {
   return {
     cover: bool(r.cover, d.cover),
     sectionBreaks: bool(r.sectionBreaks, d.sectionBreaks),
+    textAlign: oneOf(r.textAlign, Object.keys(TEXT_ALIGNS), d.textAlign),
     header: band(r.header, d.header, 'header'),
     footer: band(r.footer, d.footer, 'footer'),
     pageNumbers: {
