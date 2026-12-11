@@ -26,6 +26,12 @@ const toggle = (path, value, label, note = '') => `
     <span><strong>${esc(label)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</span></label>`;
 const text = (path, value, label, placeholder = '') => `
   <label class="field-row"><span>${esc(label)}</span><input type="text" data-path="${path}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"></label>`;
+const slotField = (path, value, label) => `
+  <div class="field-row slot-row"><label for="f-${path}">${esc(label)}</label>
+    <input type="text" id="f-${path}" data-path="${path}" value="${esc(value)}" autocomplete="off" spellcheck="false">
+    <select data-insert-for="${path}" aria-label="Insert a field into ${esc(label)}">
+      <option value="">+ Field</option>${Object.entries(TOKENS).map(([key, name]) => `<option value="${key}">${esc(name)}</option>`).join('')}
+    </select></div>`;
 const select = (path, html, label, kind = 'text') => `
   <label class="select-row"><span>${esc(label)}</span><select data-path="${path}" data-kind="${kind}" data-rerender>${html}</select></label>`;
 const range = (path, value, label, min, max, step, unit = '') => `
@@ -57,9 +63,9 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
     return `
       <div class="doc band-doc" data-band-editor="${kind}"></div>
       <p class="tp-note">Drag an image to move it. Arrow keys move the selected image, Shift moves it faster.</p>
-      ${text(`${kind}.left`, cfg.left, 'Left')}
-      ${text(`${kind}.center`, cfg.center, 'Center')}
-      ${text(`${kind}.right`, cfg.right, 'Right')}
+      ${slotField(`${kind}.left`, cfg.left, 'Left')}
+      ${slotField(`${kind}.center`, cfg.center, 'Center')}
+      ${slotField(`${kind}.right`, cfg.right, 'Right')}
       <div class="band-tools">
         ${select(`${kind}.size`, options(Object.fromEntries([6, 7, 8, 9, 10, 11, 12, 14].map((n) => [n, `${n} pt`])), cfg.size), 'Text size', 'number')}
         ${toggle(`${kind}.line`, cfg.line, 'Divider line')}
@@ -137,7 +143,7 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
       </section>
       <section><h3>Header</h3>${bandEditor('header')}</section>
       <section><h3>Footer</h3>${bandEditor('footer')}
-        <p class="tp-note">Fields: ${Object.keys(TOKENS).map((k) => `<code title="${esc(TOKENS[k])}">{${k}}</code>`).join(' ')}. A part between · separators is left out when its fields are empty.</p>
+        <p class="tp-note">Pick a field from <strong>+ Field</strong> to insert it at the cursor. A part between · separators is left out when its fields are empty.</p>
       </section>
       <section>
         <h3>Page numbers</h3>
@@ -187,8 +193,24 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
   });
   body.addEventListener('change', (e) => {
     const el = e.target;
+    if (el.dataset.insertFor) {
+      insertField(el.dataset.insertFor, el.value);
+      el.value = '';
+      return;
+    }
     if (el.dataset.path && el.hasAttribute('data-rerender')) update((l) => setPath(l, el.dataset.path, readInput(el)), true);
   });
+
+  function insertField(path, key) {
+    const input = body.querySelector(`input[data-path="${path}"]`);
+    if (!input || !key) return;
+    const token = `{${key}}`;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    input.setRangeText(token, start, end, 'end');
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 
   function pickImage(target) {
     pickFor = target;
