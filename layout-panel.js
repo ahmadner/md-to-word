@@ -70,6 +70,7 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
           <img src="${esc(assetUrl(img.id))}" alt="">
           <div>
             ${range(`${kind}.images.${selected[kind]}.width`, round(img.width), 'Width', 3, Math.min(PAGE_MM.width, Math.floor((BANDS[kind].height * record.width) / record.height)), 0.5, ' mm')}
+            ${range(`${kind}.images.${selected[kind]}.opacity`, img.opacity, 'Opacity', 0.05, 1, 0.05)}
             <small>Position ${round(img.x)} × ${round(img.y)} mm from the ${kind === 'header' ? 'top' : 'footer'} left corner</small>
           </div>
           <button type="button" class="el-reset" data-act="remove-image" data-band="${kind}">Remove</button>
@@ -216,7 +217,7 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
     const width = round(Math.min(40, (Math.min(12, height - 6) * record.width) / record.height));
     const h = (width * record.height) / record.width;
     update((l) => {
-      l[target].images.push({ id: record.id, width, x: PAGE_MM.marginX, y: Math.max(0, round((height - h) / 2)) });
+      l[target].images.push({ id: record.id, width, x: PAGE_MM.marginX, y: Math.max(0, round((height - h) / 2)), opacity: 1 });
       selected[target] = l[target].images.length - 1;
     }, true);
   });

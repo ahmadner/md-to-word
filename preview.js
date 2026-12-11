@@ -80,7 +80,7 @@ export function bandHtml(layout, kind, values, assetUrl, { editable = false } = 
   const images = cfg.images.map((img, i) => {
     const url = safeImageSrc(assetUrl(img.id) || '');
     if (!url) return '';
-    return `<img class="band-img" src="${esc(url)}" alt="" data-index="${i}"${editable ? ' tabindex="0" draggable="false"' : ''} style="left:${pct((img.x / PAGE_MM.width) * 100)};top:${pct((img.y / BANDS[kind].height) * 100)};width:${pct((img.width / PAGE_MM.width) * 100)}">`;
+    return `<img class="band-img" src="${esc(url)}" alt="" data-index="${i}"${editable ? ' tabindex="0" draggable="false"' : ''} style="left:${pct((img.x / PAGE_MM.width) * 100)};top:${pct((img.y / BANDS[kind].height) * 100)};width:${pct((img.width / PAGE_MM.width) * 100)}${img.opacity < 1 ? `;opacity:${Number(img.opacity)}` : ''}">`;
   }).join('');
   if (!editable && !hasText && !images) return '';
   return `<div class="page-band page-band-${kind}${cfg.line && hasText ? ' ruled' : ''}" data-band="${kind}" style="--band-size:${Number(cfg.size)}">` +

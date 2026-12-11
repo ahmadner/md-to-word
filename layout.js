@@ -96,6 +96,7 @@ function images(v, band) {
       width,
       x: num(img.x, PAGE_MM.marginX, 0, PAGE_MM.width - 1),
       y: num(img.y, 3, 0, BANDS[band].height - 1),
+      opacity: num(img.opacity, 1, 0.05, 1),
     };
   });
 }

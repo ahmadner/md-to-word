@@ -26,6 +26,18 @@ function drawRotated(width, height, angle, opacity, draw) {
   return { canvas, width: box.width / PX_PER_MM, height: box.height / PX_PER_MM };
 }
 
+async function fadedImage(record, opacity) {
+  const source = await render(record);
+  const scale = Math.min(1, MAX_SIDE / Math.max(source.width, source.height));
+  const canvas = canvasOf(source.width * scale, source.height * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.globalAlpha = opacity;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const blob = await toPng(canvas);
+  return { data: new Uint8Array(await blob.arrayBuffer()), type: 'png', width: canvas.width, height: canvas.height };
+}
+
 async function watermarkCanvas(wm, fontStack) {
   if (wm.kind === 'image') {
     const record = wm.image && getAsset(wm.image);
@@ -72,15 +84,15 @@ function bandImages(layout, kind) {
 }
 
 export async function exportAssets(layout, fontStack, target) {
-  const encode = async (record) => {
-    const word = await wordImage(record);
+  const encode = async (record, opacity) => {
+    const word = opacity < 1 ? await fadedImage(record, opacity) : await wordImage(record);
     return target === 'pdf' ? pdfImage(word) : word;
   };
   const out = {};
   for (const kind of ['header', 'footer']) {
     out[kind] = [];
     for (const { img, record } of bandImages(layout, kind)) {
-      out[kind].push({ ...(await encode(record)), x: img.x, y: img.y, width: img.width, height: (img.width * record.height) / record.width });
+      out[kind].push({ ...(await encode(record, img.opacity)), x: img.x, y: img.y, width: img.width, height: (img.width * record.height) / record.width });
     }
   }
   const wm = await watermark(layout, fontStack);
