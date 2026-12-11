@@ -9,8 +9,9 @@
   --code-fill: #f4f4f4; --code-border: #dcdcdc; --code-text: #262626; --inline-code: #ececec;
   --font-body: Calibri, Carlito, "Segoe UI", system-ui, sans-serif; --font-heading: var(--font-body);
   --mono: Consolas, "Cascadia Mono", Menlo, monospace;
-  max-width: 820px; margin: 0 auto; padding: 56px 64px 72px;
-  background: var(--page); color: var(--text);
+  --pad-top: 56px; --pad-x: 64px; --pad-bottom: 72px;
+  max-width: 820px; margin: 0 auto; padding: var(--pad-top) var(--pad-x) var(--pad-bottom);
+  background: var(--page) var(--watermark, none) center top / 100% auto repeat-y; color: var(--text);
   font: 15px/1.6 var(--font-body);
   overflow-wrap: break-word;
 }
@@ -30,10 +31,31 @@
 .doc .kicker { color: var(--kicker); font-family: var(--font-heading); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; font-size: 13px; }
 .doc .cover h1 { font-size: 36px; margin: 6px 0 8px; color: var(--title); }
 .doc .subtitle { color: var(--subtitle); font-size: 17px; margin: 0 0 20px; padding-bottom: 18px; border-bottom: 3px solid var(--h1-rule); }
+.doc .cover.inline { padding-top: 0; margin-bottom: 28px; border-bottom: 0; }
+.doc .cover.inline h1 { font-size: 30px; }
+
+/* Page header and footer */
+.doc .page-band { position: relative; container-type: inline-size; aspect-ratio: 210 / 25; color: var(--muted); }
+.doc .page-band-header { margin: calc(-1 * var(--pad-top)) calc(-1 * var(--pad-x)) 12px; }
+.doc .page-band-footer { aspect-ratio: 210 / 22; margin: 32px calc(-1 * var(--pad-x)) calc(-1 * var(--pad-bottom)); }
+.doc .band-text { position: absolute; left: 9.524%; right: 9.524%; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font-size: calc(var(--band-size) * .168cqw); line-height: 1.2; }
+.doc .page-band-header .band-text { top: 48%; padding-bottom: .5em; }
+.doc .page-band-footer .band-text { bottom: 48.2%; padding-top: .5em; }
+.doc .page-band-header.ruled .band-text { border-bottom: 1px solid var(--rule); }
+.doc .page-band-footer.ruled .band-text { border-top: 1px solid var(--rule); }
+.doc .band-text span { white-space: pre-wrap; min-width: 0; }
+.doc .band-text .s-center { text-align: center; }
+.doc .band-text .s-right { text-align: right; }
+.doc .band-img { position: absolute; height: auto; max-width: none; }
+
+/* Document control */
+.doc .doc-control { margin: 0 0 36px; padding-bottom: 24px; border-bottom: 1px dashed var(--rule); }
+.doc .doc-control .toc-title { display: block; }
+.doc .sub-title { color: var(--h2); font-family: var(--font-heading); font-weight: 700; font-size: 16px; margin: 18px 0 8px; }
 
 /* Table of contents */
 .doc .toc { margin: 0 0 36px; padding-bottom: 24px; border-bottom: 1px dashed var(--rule); }
-.doc .toc-title { color: var(--h1); font-size: 24px; font-weight: 700; padding-bottom: 6px; margin-bottom: 12px; border-bottom: 2px solid var(--h1-rule); }
+.doc .toc-title, .doc .doc-control .toc-title { color: var(--h1); font-size: 24px; font-weight: 700; padding-bottom: 6px; margin-bottom: 12px; border-bottom: 2px solid var(--h1-rule); }
 .doc .toc ul { list-style: none; margin: 0; padding: 0; }
 .doc .toc li { margin: 2px 0; }
 .doc .toc a { color: inherit; text-decoration: none; }
@@ -74,16 +96,16 @@
 .doc .diagram .failed p { color: #b42318; font-size: 13px; margin: 0 0 6px; }
 
 @media (max-width: 700px) {
-  .doc { padding: 28px 20px 40px; }
+  .doc { --pad-top: 28px; --pad-x: 20px; --pad-bottom: 40px; }
   .doc .cover h1 { font-size: 28px; }
 }
 
 @media print {
   .doc { max-width: none; padding: 0; font-size: 11pt; }
-  .doc .cover { border: 0; break-after: page; }
-  .doc .toc { border: 0; break-after: page; }
-  .doc h2.wl1 { break-before: page; margin-top: 0; }
-  .doc > h2.wl1:first-child { break-before: auto; }
+  .doc .cover:not(.inline) { border: 0; break-after: page; }
+  .doc .toc, .doc .doc-control { border: 0; break-after: page; }
+  .doc.section-breaks h2.wl1 { break-before: page; margin-top: 0; }
+  .doc .page-band { display: none; }
   .doc h2, .doc h3, .doc h4, .doc h5 { break-after: avoid; }
   .doc tr, .doc pre.code, .doc .callout, .doc .diagram { break-inside: avoid; }
   .doc thead { display: table-header-group; }

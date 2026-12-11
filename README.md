@@ -51,7 +51,7 @@ with a contents page, tables that fit the margins, and diagrams that print.
 | Nothing leaves the machine | No network calls except the page's own files; no server, no account, no telemetry |
 | Nothing to install | Static files only — no npm, no bundler, no transpiler |
 | What you see is what Word gets | The preview uses the *same parser* as the `.docx` writer and mirrors its layout rules |
-| Documents that look finished | Cover page, running header and footer, generated TOC, styled tables, callouts, figure captions |
+| Documents that look finished | Cover page, header and footer designer, page number styles, generated TOC, document control table, watermark, styled tables, callouts |
 | Images survive the trip | Originals go into Word byte-for-byte where Word can read them; everything else is re-encoded at full resolution |
 
 ---
@@ -104,6 +104,7 @@ table of contents gets its page numbers.
 | **File name** | Editable in the top bar; it becomes the export file name and the title in the running header |
 | **Images panel** | Thumbnail, format, pixel size and file size for every stored image; insert, edit, download, delete — plus a list of paths the text references but has no file for |
 | **Theme panel** | Presets, the 60-30-10 palette, fonts, per-element colour overrides, import/export, and the app's own light/dark appearance |
+| **Layout panel** | Cover page and section-break switches, the header and footer designer, page numbers and the additional features — see [Page layout](#page-layout) |
 | **Draft** | Text and images are kept in this browser; reloading, or **Continue editing** on the start page, brings them back. Opening another document replaces the draft and warns first if the current one has unexported changes |
 | **Drag and drop** | Drop a `.md`, a `.zip` or image files anywhere on the page |
 | **Paste** | Paste a screenshot straight into the editor; it is stored as `images/pasted-<timestamp>.png` and referenced at the cursor |
@@ -131,14 +132,15 @@ All editing commands go through the browser's own editing pipeline, so `Ctrl`+`Z
 
 | Format | File | What you get |
 |--------|------|--------------|
-| **Word** | `.docx` | A4 document with cover page, field-based TOC, running header and footer, styled tables, callouts, code boxes, diagrams as 3× PNGs and images at full resolution |
+| **Word** | `.docx` | A4 document with cover page, field-based TOC, the designed header and footer, styled tables, callouts, code boxes, diagrams as 3× PNGs and images at full resolution |
 | **Markdown** | `.md` | Your text exactly as edited. Images are *not* inside it — the app says so if the document has any |
 | **Markdown + images** | `.zip` | The `.md` plus its `images/` folder, so the document renders correctly on GitHub or in another editor. Re-open the `.zip` here to carry on editing |
 | **Web page** | `.html` | One self-contained file: the preview markup, `preview.css` inlined, theme variables applied and every image embedded as a full-resolution data URI |
-| **PDF** | — | Opens the browser's print dialog against a print stylesheet: the cover and the contents each get their own page, every Heading 1 starts a new page, and tables, code boxes, callouts and diagrams avoid page breaks |
+| **PDF** | `.pdf` | A real PDF file built in the browser with pdfmake, with the same cover, header, footer, page numbers, contents, document control table and watermark as the Word file. Text is selectable and searchable |
 
-The Word library (1.4 MB) is fetched only the first time you export a `.docx`; Mermaid is fetched
-only when a document actually contains a diagram.
+The Word library (1.4 MB) is fetched only the first time you export a `.docx`, the PDF library and its
+font (1.7 MB) only the first time you export a `.pdf`; Mermaid is fetched only when a document actually
+contains a diagram.
 
 ---
 
@@ -151,7 +153,7 @@ The converter recognises a small set of document conventions on top of ordinary 
 | A **single** `# Title` | Becomes the cover page. Text before a ` - ` (or en/em dash) becomes the small upper-case kicker above the title |
 | A **two-column table immediately after** the title | Becomes the cover details table. Recognised keys also fill the subtitle, header and footer — see below |
 | `## Contents` or `## Table of Contents` | Replaced by a real Word TOC field (levels 1–3, hyperlinked). Any hand-written list under that heading is dropped |
-| The shallowest section heading level | Becomes **Heading 1** and starts on a new page; the levels below it map to Heading 2–4 (anything deeper is clamped to 4) |
+| The shallowest section heading level | Becomes **Heading 1**; the levels below it map to Heading 2–4 (anything deeper is clamped to 4). Sections flow on, unless *Start main sections on a new page* is switched on |
 | `[text](#heading-anchor)` | A clickable internal cross-reference using GitHub-style slugs (`## 3.2 Troubleshooting` → `#32-troubleshooting`). Links to anchors that do not exist stay plain text and are reported after the export |
 | `> quote` | A shaded callout box with a coloured left bar. Nested quotes, lists, tables and code work inside it; a diagram inside a quote stays as code |
 | ` ```mermaid ` | A rendered diagram, centred. A diagram with a syntax error is exported as a code block and reported |
@@ -292,6 +294,30 @@ field by field and rejected with a clear message if they are not themes.
 
 ---
 
+## Page layout
+
+The **Layout** panel controls everything around the text. The settings are kept in this browser and apply
+the same way to the preview, the Word file, the PDF and the web page.
+
+| Section | What it does |
+|---------|--------------|
+| **Pages** | *Cover page* puts the `# Title` block on a page of its own (off: it heads the first page). *Start main sections on a new page* adds a page break before every Heading 1 (off by default, so a one-page document stays one page) |
+| **Header / Footer** | Left, center and right text with fields, a text size, a divider line, and images you drag into place on a scaled page strip (arrow keys nudge the selected image by 1 mm, Shift by 5 mm). Images are placed in millimetres from the page corner, so Word and PDF put them in exactly the same spot |
+| **Page numbers** | Position (header or footer, left / center / right), format (`Page 1 of 9`, `Page 1`, `1`, `1 / 9`, `– 1 –`), numerals (1, i, I, a, A) and the starting number. The cover counts as page one but shows no number |
+| **Table of contents** | Adds a contents page with one to three heading levels. A `## Contents` heading in the text is used instead when there is one |
+| **Document control** | A first-page table: document ID, version, status, classification, owner, reviewer, approver and date, plus version history and team tables. Empty fields fall back to the cover table and are otherwise left out |
+| **Watermark** | Text (colour, size, bold) or an image (width), with opacity and direction, behind the content of every page |
+
+Header and footer fields: `{title}`, `{subtitle}`, `{version}`, `{date}`, `{author}`, `{status}`, `{today}` and
+`{file}`. A part between ` · ` separators is dropped when all its fields are empty, so `Version {version} · {date}`
+never shows a dangling *Version*.
+
+New features are added to the `FEATURES` list in [`layout.js`](layout.js) with their defaults and normaliser,
+a settings form in [`layout-panel.js`](layout-panel.js), and their output in `md2docx.js`, `md2pdf.js` and
+`preview.js`.
+
+---
+
 ## Word output in detail
 
 | Aspect | Value |
@@ -299,15 +325,17 @@ field by field and rejected with a clear message if they are not themes.
 | Page | A4 (11906 × 16838 twips), 2 cm left and right margins, ~2.5 cm top, ~2.2 cm bottom |
 | Text column | 9638 twips ≈ 642 px — the width every table, image and diagram is fitted to |
 | Body text | 10.5 pt, 1.15 line spacing, theme body font |
-| Headings | H1 16 pt with an accent rule and a page break before it, H2 13 pt, H3 11 pt, H4 10.5 pt — all `keepNext` and `keepLines` |
+| Headings | H1 16 pt with an accent rule (and a page break before it when section breaks are on), H2 13 pt, H3 11 pt, H4 10.5 pt — all `keepNext` and `keepLines` |
 | Title block | 30 pt title, 13 pt letter-spaced kicker, 14 pt subtitle, accent rule, then the details table |
 | Table of contents | Native `TOC` field, heading levels 1–3, hyperlinked, dotted leaders, styled `toc 1`–`toc 3` |
 | Tables | Fixed layout with column widths estimated from the rendered text; repeating header row; zebra banding; two-column tables get a bold, tinted key column; rows set `cantSplit` |
 | Code | Single-cell bordered box, Consolas 8.5 pt; boxes up to 45 lines are kept on one page |
 | Callouts | Single-cell box with a thick coloured left border and a tinted fill |
 | Lists | Three bullet levels (• ◦ ▪) and three ordered levels (1. a. i.) with proper hanging indents |
-| Header | Document title left, `Version X · date` right, bottom rule — suppressed on the cover page |
-| Footer | Author (or `handed over by → to`) left, `Page N of M` right, top rule — suppressed on the cover page |
+| Header | From the Layout panel; by default the document title left, `Version X · date` right, bottom rule — suppressed on the cover page |
+| Footer | From the Layout panel; by default the author (or `handed over by → to`) left, `Page N of M` right, top rule — suppressed on the cover page |
+| Page numbers | `PAGE` and `NUMPAGES` fields with the chosen numerals and start number |
+| Header images and watermark | Floating pictures positioned from the page corner; the watermark sits behind the text, centred, with its opacity drawn into the image |
 | Metadata | `title`, `subject`, `creator` and `description` filled from the cover table |
 | Reporting | After each export, a toast lists images that could not be loaded, diagrams that failed and internal links with no target |
 
@@ -315,7 +343,7 @@ field by field and rejected with a clear message if they are not themes.
 
 ## Architecture
 
-No framework, no build, no transpilation: ten ES modules of plain JavaScript plus two
+No framework, no build, no transpilation: fourteen ES modules of plain JavaScript plus two
 stylesheets. The key design decision is that **`preview.js` imports the parser from `md2docx.js`** —
 the preview and the Word writer cannot drift apart, because they consume the same block and inline
 trees.
@@ -346,7 +374,11 @@ flowchart TD
 | [`index.html`](index.html) | 287 | Start page, workspace shell, side panels and the image-editor dialog |
 | [`styles.css`](styles.css) | 275 | App chrome, light/dark appearance, responsive layout, print rules |
 | [`app.js`](app.js) | 794 | Opening files, editor commands and shortcuts, outline, preview scheduling, all five exporters, draft persistence, panel wiring |
-| [`md2docx.js`](md2docx.js) | 684 | The Markdown parser (`parseBlocks`, `parseInline`, `plain`) and the whole `.docx` layout: cover page, TOC, tables, callouts, bookmarks |
+| [`md2docx.js`](md2docx.js) | 824 | The Markdown parser (`parseBlocks`, `parseInline`, `plain`), the shared document analysis (`analyzeDocument`) and the whole `.docx` layout |
+| [`md2pdf.js`](md2pdf.js) | 416 | The same layout as a pdfmake document; a first pass finds the pages of the headings for the contents page |
+| [`layout.js`](layout.js) | 271 | The page layout model: defaults, validation, header and footer fields, page number formats, the feature list |
+| [`layout-assets.js`](layout-assets.js) | 110 | Draws the watermark and prepares header, footer and watermark images for Word, PDF and the preview |
+| [`layout-panel.js`](layout-panel.js) | 314 | The Layout panel UI, including the drag-to-place header and footer editor |
 | [`preview.js`](preview.js) | 182 | Renders the same trees to escaped HTML that mirrors the Word layout |
 | [`preview.css`](preview.css) | 91 | Document styling, driven entirely by CSS custom properties — also inlined into HTML exports |
 | [`theme.js`](theme.js) | 166 | Presets, font stacks, colour maths (`mix`, `contrast`, `legible`) and `resolveTheme()`, which turns three colours into every element token |
@@ -369,7 +401,7 @@ Everything heavy is deferred until it is actually needed:
 | `vendor/heic2any.min.js` (1.4 MB) | First HEIC/HEIF image added |
 | `vendor/UTIF.js` + `vendor/pako_inflate.min.js` | First TIFF image added |
 
-The initial page load is therefore just the ten small modules and two stylesheets.
+The initial page load is therefore just the fourteen small modules and two stylesheets.
 
 ---
 
@@ -394,6 +426,7 @@ CDN at runtime:
 | [Mermaid](https://github.com/mermaid-js/mermaid) | 11.17.2 | MIT | Rendering diagrams |
 | [heic2any](https://github.com/alexcorvi/heic2any) | 0.0.4 | MIT, bundling libheif and libde265 under LGPL-3.0 | Decoding iPhone HEIC photos |
 | [UTIF.js](https://github.com/photopea/UTIF.js) | 3.1.0 | MIT | Decoding TIFF |
+| [pdfmake](https://github.com/bpampuch/pdfmake) | 0.3.16 | MIT, with Roboto under Apache-2.0 | Building the `.pdf` file |
 | [pako](https://github.com/nodeca/pako) | 1.0.11 | MIT and Zlib | Inflate support for UTIF |
 
 Everything else — the Markdown parser, the zip reader and writer, the colour maths, the image
@@ -408,6 +441,8 @@ pipeline and the editor — is written from scratch in this repository.
 | `localStorage` | `md-to-word.draft` | `{ name, text, dirty, savedAt }`, written 600 ms after you stop typing |
 | `localStorage` | `md-to-word.prefs` | View, outline visibility, app appearance |
 | `localStorage` | `md-to-word.theme` | Palette, fonts and overrides |
+| `localStorage` | `md-to-word.layout` | Page layout: header, footer, page numbers and features |
+| IndexedDB | `md-to-word` ▸ `assets` | Header, footer and watermark images. They are kept when you open another document |
 | IndexedDB | `md-to-word` ▸ `images` | One record per image: original blob, path, format, pixel size, EXIF orientation and the edit recipe |
 
 Opening a different document clears the image store, because images belong to the document that
@@ -439,6 +474,8 @@ private window or with site data blocked — it just reports that it cannot keep
   unusual font can shift the balance slightly.
 - Diagrams and images are capped at 860 px tall so they stay on one page.
 - Horizontal rules are not carried into Word.
+- The PDF uses Roboto (and Courier for code), because a browser cannot embed the fonts installed on
+  the computer. Scripts that Roboto does not cover, such as Arabic, need the Word export.
 
 ---
 

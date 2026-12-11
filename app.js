@@ -1,13 +1,17 @@
 // Markdown workspace: open a file, edit it with a live preview, export it as Word, Markdown, HTML or PDF.
-import { markdownToDocx } from './md2docx.js';
+import { markdownToDocx, analyzeDocument } from './md2docx.js';
+import { markdownToPdf } from './md2pdf.js';
 import { renderPreview } from './preview.js';
 import { diagramSvg, readySvg, diagramPng, setDiagramTheme } from './diagrams.js';
 import { DEFAULT_PRESET, presetTheme, normalizeTheme, resolveTheme, themeStyle, mermaidVariables } from './theme.js';
 import { initThemePanel } from './theme-panel.js';
 import {
-  loadImages, clearImages, addImageFiles, getImage, previewImage, normalizePath,
-  wordImage, externalWordImage, finalBlob, changesPixels, ACCEPT as IMAGE_ACCEPT,
+  loadImages, clearImages, addImageFiles, getImage, previewImage, normalizePath, loadScript, blobToDataUrl,
+  wordImage, externalWordImage, pdfImage, finalBlob, changesPixels, loadAssets, assetUrl, ACCEPT as IMAGE_ACCEPT,
 } from './images.js';
+import { normalizeLayout, templateValues } from './layout.js';
+import { exportAssets, previewWatermark } from './layout-assets.js';
+import { initLayoutPanel } from './layout-panel.js';
 import { createZip, readZip } from './zip.js';
 import { initImageEditor } from './image-editor.js';
 import { initImagesPanel } from './images-panel.js';
@@ -16,6 +20,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const DRAFT_KEY = 'md-to-word.draft';
 const PREFS_KEY = 'md-to-word.prefs';
 const THEME_KEY = 'md-to-word.theme';
+const LAYOUT_KEY = 'md-to-word.layout';
 const NARROW = matchMedia('(max-width: 859px)');
 
 const $ = (id) => document.getElementById(id);
@@ -50,15 +55,14 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-// The Word library is large, so it is only loaded for the first Word export.
-let docxReady = null;
-const loadDocx = () => (docxReady ??= new Promise((resolve, reject) => {
-  const script = document.createElement('script');
-  script.src = 'vendor/docx.iife.js';
-  script.onload = () => resolve(window.docx);
-  script.onerror = () => { docxReady = null; reject(new Error('could not load the Word library')); };
-  document.head.appendChild(script);
-}));
+// The Word and PDF libraries are large, so each is only loaded for its first export.
+const loadDocx = () => loadScript('vendor/docx.iife.js').then(() => window.docx);
+async function loadPdfMake() {
+  await loadScript('vendor/pdfmake.min.js');
+  await loadScript('vendor/pdfmake-vfs-fonts.js');
+  await loadScript('vendor/pdfmake-courier.js');
+  return window.pdfMake;
+}
 
 let toastTimer;
 function toast(kind, html, ms = 6000) {
@@ -98,6 +102,7 @@ const ICONS = {
   fliph: '<path d="M8 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/>',
   flipv: '<path d="M21 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/>',
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+  layout: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18"/><path d="M3 16h18"/><path d="M8 11.5h8"/>',
   palette: '<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2C19.48 16.39 22 13.89 22 10.84 21.97 6.01 17.46 2 12 2z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="7.5" r="1"/>',
 };
 for (const el of document.querySelectorAll('[data-icon]')) {
@@ -287,7 +292,7 @@ window.addEventListener('drop', (e) => {
 let renderSeq = 0;
 function updatePreview() {
   const seq = ++renderSeq;
-  const { html, headings, diagrams, images, title } = renderPreview(editor.value, { image: imageFor });
+  const { html, headings, diagrams, images, title } = renderPreview(editor.value, { image: imageFor, layout, assetUrl, fileName: state.name });
   preview.innerHTML = html.trim() ? html : '<p class="empty">Nothing to preview yet. Start typing in the editor.</p>';
   Object.assign(state, { headings, diagrams: diagrams.length, images, title });
   renderOutline();
@@ -567,7 +572,10 @@ const exporters = {
     try {
       const docx = await loadDocx();
       const name = `${state.name}.docx`;
-      const { doc, notes, hasToc } = await markdownToDocx(editor.value, { docx, title: state.name, renderDiagram: diagramPng, theme: themeTokens, loadImage: loadWordImage });
+      const { doc, notes, hasToc } = await markdownToDocx(editor.value, {
+        docx, title: state.name, renderDiagram: diagramPng, theme: themeTokens, loadImage: loadWordImage,
+        layout, assets: await exportAssets(layout, themeTokens.fontBodyStack, 'word'), fileName: state.name,
+      });
       const blob = await docx.Packer.toBlob(doc);
       download(blob, name);
       const tips = [...notes];
@@ -623,9 +631,12 @@ const exporters = {
         if (record) img.src = await blobToDataUrl(await finalBlob(record));
         img.removeAttribute('data-path');
       }
+      for (const img of doc.querySelectorAll('img.band-img')) img.src = await blobToDataUrl(await (await fetch(img.src)).blob());
+      const mark = await previewWatermark(layout, themeTokens.fontBodyStack);
+      const style = themeStyle(themeTokens) + (mark ? `; --watermark: url("${await blobToDataUrl(await (await fetch(mark)).blob())}")` : '');
       const page = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n` +
         `<title>${esc(state.title || state.name)}</title>\n<style>\nbody { margin: 0; background: ${themeTokens.page}; }\n${css}</style>\n</head>\n<body>\n` +
-        `<article class="doc" style="${esc(themeStyle(themeTokens))}">\n${doc.innerHTML}\n</article>\n</body>\n</html>\n`;
+        `<article class="${esc(preview.className)}" style="${esc(style)}">\n${doc.innerHTML}\n</article>\n</body>\n</html>\n`;
       download(new Blob([page], { type: 'text/html;charset=utf-8' }), `${state.name}.html`);
       toast('ok', `Saved <strong>${esc(state.name)}.html</strong>`, 4000);
     } catch (e) {
@@ -633,21 +644,21 @@ const exporters = {
     }
   },
   async pdf() {
-    await updatePreview();
-    $('toast').hidden = true;
-    const title = document.title;
-    document.title = state.name; // suggested PDF file name
-    addEventListener('afterprint', () => { document.title = title; }, { once: true });
-    window.print();
+    toast('', '<span class="spinner"></span>Creating the PDF…', 0);
+    try {
+      const pdfMake = await loadPdfMake();
+      const name = `${state.name}.pdf`;
+      const { blob, notes } = await markdownToPdf(editor.value, {
+        pdfMake, title: state.name, renderDiagram: diagramPng, theme: themeTokens, loadImage: async (src) => pdfImage(await loadWordImage(src)),
+        layout, assets: await exportAssets(layout, themeTokens.fontBodyStack, 'pdf'), fileName: state.name,
+      });
+      download(blob, name);
+      toast('ok', `Saved <strong>${esc(name)}</strong> (${kb(blob.size)})` + (notes.length ? `<ul>${notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''), notes.length ? 14000 : 5000);
+    } catch (e) {
+      toast('err', `Could not create the PDF.<pre>${esc(String(e.message || e))}</pre>`, 0);
+    }
   },
 };
-
-const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
-  const r = new FileReader();
-  r.onload = () => resolve(r.result);
-  r.onerror = () => reject(r.error);
-  r.readAsDataURL(blob);
-});
 
 /** Images for Word at full resolution: stored images by path, web addresses and data URIs fetched. */
 async function loadWordImage(src) {
@@ -687,15 +698,45 @@ document.addEventListener('keydown', (e) => {
 let theme = (() => { try { return normalizeTheme(store.get(THEME_KEY)); } catch { return presetTheme(DEFAULT_PRESET); } })();
 let themeTokens = resolveTheme(theme);
 
+let watermarkStyle = '';
+const stylePreview = () => preview.setAttribute('style', themeStyle(themeTokens) + watermarkStyle);
+
 function applyTheme(next, save = true) {
   theme = next;
   themeTokens = resolveTheme(theme);
-  preview.setAttribute('style', themeStyle(themeTokens));
+  stylePreview();
   setDiagramTheme(mermaidVariables(themeTokens));
   if (save) store.set(THEME_KEY, theme);
   if (!$('workspace').hidden && state.diagrams) schedulePreview(); // redraw diagrams in the new colors
+  refreshWatermark();
+  if (layoutPanel) layoutPanel.renderBands();
+}
+
+// ---------- Layout ----------
+// Header, footer, page numbers and the additional features, shared by the preview, Word and PDF.
+let layout = normalizeLayout(store.get(LAYOUT_KEY));
+let layoutPanel = null;
+
+const refreshWatermark = debounce(async () => {
+  try {
+    const url = await previewWatermark(layout, themeTokens.fontBodyStack);
+    watermarkStyle = url ? `; --watermark: url("${url}")` : '';
+  } catch (e) {
+    watermarkStyle = '';
+    toast('err', `Could not draw the watermark: ${esc(firstLine(e))}`);
+  }
+  stylePreview();
+}, 200);
+
+function applyLayout(next, save = true) {
+  layout = normalizeLayout(next);
+  preview.classList.toggle('section-breaks', layout.sectionBreaks);
+  if (save) store.set(LAYOUT_KEY, layout);
+  refreshWatermark();
+  if (!$('workspace').hidden) schedulePreview();
 }
 applyTheme(theme, false);
+applyLayout(layout, false);
 
 function setAppearance(value) {
   if (value === 'light' || value === 'dark') document.documentElement.dataset.appearance = value;
@@ -703,6 +744,14 @@ function setAppearance(value) {
   prefs.appearance = value;
   store.set(PREFS_KEY, prefs);
 }
+
+layoutPanel = initLayoutPanel({
+  getLayout: () => layout,
+  setLayout: applyLayout,
+  values: () => templateValues(analyzeDocument(editor.value, state.name), layout, state.name),
+  themeStyle: () => themeStyle(themeTokens),
+  notify: (kind, html) => toast(kind, html),
+});
 
 const themePanel = initThemePanel({ getTheme: () => theme, setTheme: applyTheme, setAppearance, notify: (kind, html) => toast(kind, html), download });
 
@@ -735,6 +784,7 @@ const imagesPanel = initImagesPanel({
 const panels = {
   images: { el: $('imagesPanel'), btn: $('imagesBtn'), render: () => imagesPanel.render() },
   theme: { el: $('themePanel'), btn: $('themeBtn'), render: () => themePanel.render() },
+  layout: { el: $('layoutPanel'), btn: $('layoutBtn'), render: () => layoutPanel.render() },
 };
 function togglePanel(name, open = panels[name].el.hidden) {
   for (const [key, p] of Object.entries(panels)) {
@@ -743,6 +793,7 @@ function togglePanel(name, open = panels[name].el.hidden) {
     p.btn.setAttribute('aria-expanded', String(show));
   }
   document.body.classList.toggle('panel-open', open); // messages move clear of the panel
+  document.body.classList.toggle('layout-open', open && name === 'layout');
   if (open) {
     panels[name].render();
     panels[name].el.querySelector('.tp-body button, .tp-body input, .tp-body select')?.focus();
@@ -783,7 +834,8 @@ if (pagesUser && repo) {
 }
 
 // Reloading the editor page reopens the draft, with its images.
-loadImages().finally(() => {
+Promise.all([loadImages(), loadAssets()]).finally(() => {
+  refreshWatermark();
   const draftOnLoad = store.get(DRAFT_KEY);
   if (location.hash === '#edit' && draftOnLoad) {
     openDocument(draftOnLoad.name, draftOnLoad.text, { clean: draftOnLoad.dirty ? null : draftOnLoad.text, fromHistory: true, keepImages: true });
