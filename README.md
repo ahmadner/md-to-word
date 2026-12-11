@@ -160,7 +160,7 @@ The converter recognises a small set of document conventions on top of ordinary 
 | `![alt](path "Caption")` | An image at full resolution. Alone in its paragraph it becomes a centred figure with the `"title"` as an italic caption underneath |
 | `---` | Dropped — section breaks come from the heading rules instead |
 | `<!-- pagebreak -->` (or `\newpage`) | A page break: whatever follows, such as a chosen title, starts on a new page. The toolbar's page break button puts one above the line the cursor is on |
-| `<!-- align: center -->` (also `left`, `right`, `justify`) | Aligns the next block only: a paragraph, list, heading or image. The toolbar's align buttons put one above the block the cursor is in; clicking the same button again removes it. Other paragraphs and lists follow the *Body text* setting in the Layout panel |
+| `<!-- align: center -->` at the end of a line (also `left`, `right`, `justify`) | Aligns that title, paragraph, list item or image, including the `# Title`. Select one or more lines and use the toolbar's align buttons: they add the marker, the active button shows the current alignment, and clicking it again removes the marker. The marker on a line of its own aligns the block below it. Other paragraphs and lists follow the *Body text* setting in the Layout panel |
 
 ### Cover-page keys
 

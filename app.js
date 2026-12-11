@@ -1,5 +1,7 @@
 // Markdown workspace: open a file, edit it with a live preview, export it as Word, Markdown, HTML or PDF.
-import { markdownToDocx, analyzeDocument, alignRe } from './md2docx.js';
+import {
+  markdownToDocx, analyzeDocument, alignRe, inlineAlignRe, splitAlign, headingRe, listRe, fenceRe, isBlockStart,
+} from './md2docx.js';
 import { markdownToPdf } from './md2pdf.js';
 import { renderPreview } from './preview.js';
 import { diagramSvg, readySvg, diagramPng, setDiagramTheme } from './diagrams.js';
@@ -447,25 +449,84 @@ function insertBlock(block, selectFrom = 0, selectLength = 0) {
   replaceRange(s, e, pre + block + post, start, start + selectLength);
 }
 
-const blockEdgeRe = /^\s{0,3}(#{1,6}\s|```|~~~|<!--)/;
+const isAlignable = (lines, r) => headingRe.test(lines[r]) || listRe.test(lines[r]) || /^\s{0,3}>/.test(lines[r]) || !isBlockStart(lines, r);
+const continues = (lines, r) => r < lines.length && lines[r].trim() && !isBlockStart(lines, r) && !listRe.test(lines[r]);
 
-function alignBlock(kind) {
+function anchorRow(lines, row) {
+  if (isBlockStart(lines, row) || listRe.test(lines[row])) return row;
+  let r = row;
+  while (r > 0 && continues(lines, r - 1)) r--;
+  return r > 0 && listRe.test(lines[r - 1]) ? r - 1 : r;
+}
+
+function blockRows(lines, anchor) {
+  const rows = [anchor];
+  if (!headingRe.test(lines[anchor]) && !/^\s{0,3}>/.test(lines[anchor])) {
+    for (let r = anchor + 1; continues(lines, r); r++) rows.push(r);
+  }
+  return rows;
+}
+
+function alignTargets() {
   const { value, selectionStart: s, selectionEnd: e } = editor;
   const lines = value.split('\n');
-  let row = value.slice(0, s).split('\n').length - 1;
-  while (row > 0 && lines[row].trim() && !blockEdgeRe.test(lines[row]) && lines[row - 1].trim() && !blockEdgeRe.test(lines[row - 1])) row--;
-  const start = lines.slice(0, row).reduce((n, l) => n + l.length + 1, 0);
-  const prev = row > 0 ? alignRe.exec(lines[row - 1]) : null;
-  const marker = `<!-- align: ${kind} -->\n`;
-  if (!prev) {
-    replaceRange(start, start, marker, s + marker.length, e + marker.length);
-    return;
+  const rowOf = (pos) => value.slice(0, pos).split('\n').length - 1;
+  const first = rowOf(s);
+  const last = Math.max(first, rowOf(e > s && value[e - 1] === '\n' ? e - 1 : e));
+  const anchors = new Set();
+  let fence = null;
+  for (let r = 0; r <= last; r++) {
+    const m = fenceRe.exec(lines[r]);
+    if (fence) { if (lines[r].trim() === fence) fence = null; continue; }
+    if (m) { fence = m[1]; continue; }
+    if (r >= first && lines[r].trim() && !lines[r].trim().startsWith('|') && isAlignable(lines, r)) anchors.add(anchorRow(lines, r));
   }
-  const from = start - lines[row - 1].length - 1;
-  const text = prev[1].toLowerCase() === kind ? '' : marker;
-  const shift = text.length - (start - from);
-  replaceRange(from, start, text, s + shift, e + shift);
+  return { lines, first, anchors: [...anchors].sort((a, b) => a - b) };
 }
+
+function explicitAlign(lines, anchor) {
+  const marked = blockRows(lines, anchor).map((r) => splitAlign(lines[r]).align).filter(Boolean);
+  if (marked.length) return marked[marked.length - 1];
+  return anchor > 0 ? alignRe.exec(lines[anchor - 1])?.[1].toLowerCase() : undefined;
+}
+
+function alignBlocks(kind) {
+  const { value, selectionStart: s, selectionEnd: e } = editor;
+  const { lines, anchors } = alignTargets();
+  if (!anchors.length) return;
+  const old = value.split('\n');
+  const clear = anchors.every((a) => explicitAlign(lines, a) === kind);
+  const drop = new Set();
+  let from = Infinity;
+  let to = -1;
+  for (const a of anchors) {
+    const rows = blockRows(lines, a);
+    for (const r of rows) lines[r] = lines[r].replace(inlineAlignRe, ' ').trimEnd();
+    if (!clear) lines[a] += ` <!-- align: ${kind} -->`;
+    if (a > 0 && alignRe.test(lines[a - 1])) drop.add(a - 1);
+    from = Math.min(from, drop.has(a - 1) ? a - 1 : a);
+    to = Math.max(to, rows[rows.length - 1]);
+  }
+  const next = lines.filter((_, r) => !drop.has(r));
+  const offset = (rows, row, col = 0) => rows.slice(0, row).reduce((n, l) => n + l.length + 1, 0) + col;
+  const place = (pos) => {
+    const row = value.slice(0, pos).split('\n').length - 1;
+    const nextRow = row - [...drop].filter((r) => r < row).length;
+    return offset(next, nextRow, drop.has(row) ? 0 : Math.min(pos - offset(old, row), next[nextRow].length));
+  };
+  const text = lines.slice(from, to + 1).filter((_, i) => !drop.has(from + i)).join('\n');
+  replaceRange(offset(old, from), offset(old, to, old[to].length), text, place(s), place(e));
+  syncAlignButtons();
+}
+
+function syncAlignButtons() {
+  const { lines, first, anchors } = alignTargets();
+  const anchor = anchors.find((a) => blockRows(lines, a).includes(first)) ?? anchors[0];
+  const current = anchor === undefined ? null
+    : explicitAlign(lines, anchor) || (headingRe.test(lines[anchor]) ? 'left' : layout.textAlign);
+  for (const b of document.querySelectorAll('#toolbar [data-align]')) b.setAttribute('aria-pressed', String(b.dataset.align === current));
+}
+document.addEventListener('selectionchange', () => { if (document.activeElement === editor) syncAlignButtons(); });
 
 const commands = {
   heading() {
@@ -500,10 +561,10 @@ const commands = {
     insertBlock(`\`\`\`mermaid\n${body}\n\`\`\``, 11, body.length);
   },
   image: () => imagePicker.click(),
-  alignLeft: () => alignBlock('left'),
-  alignCenter: () => alignBlock('center'),
-  alignRight: () => alignBlock('right'),
-  alignJustify: () => alignBlock('justify'),
+  alignLeft: () => alignBlocks('left'),
+  alignCenter: () => alignBlocks('center'),
+  alignRight: () => alignBlocks('right'),
+  alignJustify: () => alignBlocks('justify'),
   pagebreak() {
     const { value, selectionStart: s } = editor;
     const lineStart = value.lastIndexOf('\n', s - 1) + 1;
@@ -769,6 +830,7 @@ function applyLayout(next, save = true) {
   if (save) store.set(LAYOUT_KEY, layout);
   refreshWatermark();
   if (!$('workspace').hidden) schedulePreview();
+  syncAlignButtons();
 }
 applyTheme(theme, false);
 applyLayout(layout, false);

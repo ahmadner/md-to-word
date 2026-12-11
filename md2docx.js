@@ -51,16 +51,24 @@ function splitRow(line) {
 }
 
 const isSep = (l) => l.includes('-') && /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l.trim());
-const listRe = /^(\s*)([*+-]|\d+[.)])\s+(.*)$/;
-const fenceRe = /^\s*(```+|~~~+)\s*([\w+-]*)/;
-const headingRe = /^\s{0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/;
+export const listRe = /^(\s*)([*+-]|\d+[.)])\s+(.*)$/;
+export const fenceRe = /^\s*(```+|~~~+)\s*([\w+-]*)/;
+export const headingRe = /^\s{0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/;
 const hrRe = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const quoteRe = /^\s{0,3}>/;
-export const alignRe = /^\s{0,3}<!--\s*align\s*:?\s*(left|center|right|justify)\s*-->\s*$/i;
+const alignMarker = '<!--\\s*align\\s*:?\\s*(left|center|right|justify)\\s*-->';
+export const alignRe = new RegExp(`^\\s{0,3}${alignMarker}\\s*$`, 'i');
+export const inlineAlignRe = new RegExp(`\\s*${alignMarker}\\s*`, 'gi');
 const pageBreakRe = /^\s{0,3}(<!--\s*page\s*-?break\s*-->|\\(newpage|pagebreak))\s*$/i;
 const isTableStart = (lines, i) => lines[i].includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && isSep(lines[i + 1]);
-const isBlockStart = (lines, i) => fenceRe.test(lines[i]) || pageBreakRe.test(lines[i]) || alignRe.test(lines[i]) || headingRe.test(lines[i]) || hrRe.test(lines[i]) ||
+export const isBlockStart = (lines, i) => fenceRe.test(lines[i]) || pageBreakRe.test(lines[i]) || alignRe.test(lines[i]) || headingRe.test(lines[i]) || hrRe.test(lines[i]) ||
   quoteRe.test(lines[i]) || lines[i].trim().startsWith('|') || isTableStart(lines, i);
+
+export function splitAlign(text) {
+  let align;
+  const rest = text.replace(inlineAlignRe, (_, a) => { align = a.toLowerCase(); return ' '; }).trim();
+  return { text: rest, align };
+}
 
 export function parseBlocks(lines) {
   const blocks = [];
@@ -68,7 +76,7 @@ export function parseBlocks(lines) {
   let alignAt = 0;
   const attachAlign = () => {
     while (alignAt < blocks.length && blocks[alignAt].type === 'pagebreak') alignAt++;
-    if (align && alignAt < blocks.length) { blocks[alignAt].align = align; align = null; }
+    if (align && alignAt < blocks.length) { blocks[alignAt].align ||= align; align = null; }
   };
   let i = 0;
   while (i < lines.length) {
@@ -88,7 +96,7 @@ export function parseBlocks(lines) {
       continue;
     }
     if ((m = headingRe.exec(line))) {
-      blocks.push({ type: 'heading', level: m[1].length, text: m[2].trim(), line: i });
+      blocks.push({ type: 'heading', level: m[1].length, ...splitAlign(m[2]), line: i });
       i++;
       continue;
     }
@@ -119,10 +127,13 @@ export function parseBlocks(lines) {
           const ind = m[1].length;
           while (indents.length && indents[indents.length - 1] > ind) indents.pop();
           if (!indents.length || indents[indents.length - 1] < ind) indents.push(ind);
-          items.push({ level: Math.min(2, indents.length - 1), ordered: /\d/.test(m[2]), text: m[3] });
+          items.push({ level: Math.min(2, indents.length - 1), ordered: /\d/.test(m[2]), ...splitAlign(m[3]) });
           i++;
         } else if (l.trim() && !isBlockStart(lines, i)) {
-          items[items.length - 1].text += ' ' + l.trim(); // wrapped continuation line
+          const last = items[items.length - 1];
+          const more = splitAlign(l);
+          last.text += ' ' + more.text; // wrapped continuation line
+          last.align = more.align || last.align;
           i++;
         } else if (!l.trim()) {
           let j = i;
@@ -137,7 +148,7 @@ export function parseBlocks(lines) {
     const para = [];
     while (i < lines.length && lines[i].trim() && !isBlockStart(lines, i) && !listRe.test(lines[i])) para.push(lines[i++].trim());
     if (!para.length) para.push(lines[i++].trim()); // stray line that looks like a block start but isn't one
-    blocks.push({ type: 'para', text: para.join(' ') });
+    blocks.push({ type: 'para', ...splitAlign(para.join(' ')) });
   }
   attachAlign();
   return blocks;
@@ -502,7 +513,7 @@ export async function markdownToDocx(markdown, {
   function listParas(b, inBox = false) {
     const inst = ++listInstance;
     return b.items.map((it, idx) => new Paragraph({
-      alignment: alignOf(b.align || layout.textAlign),
+      alignment: alignOf(it.align || b.align || layout.textAlign),
       numbering: { reference: it.ordered ? 'numbers' : 'bullets', level: it.level, instance: it.ordered ? inst : undefined },
       spacing: { before: 0, after: idx === b.items.length - 1 && !inBox ? 140 : 60 },
       children: runs(it.text),
@@ -553,10 +564,12 @@ export async function markdownToDocx(markdown, {
 
   function titleParas(onCover) {
     const top = onCover ? 2600 : 0;
+    const alignment = titleBlock.align ? alignOf(titleBlock.align) : undefined;
     const out = [];
-    if (info.kicker) out.push(new Paragraph({ spacing: { before: top, after: 120 }, children: [new TextRun({ text: info.kicker.toUpperCase(), bold: true, color: T.kicker, size: 26, characterSpacing: 40, font: T.fontHeading })] }));
-    out.push(new Paragraph({ spacing: { before: info.kicker ? 0 : top, after: 160 }, children: [new TextRun({ text: info.mainTitle, bold: true, color: T.title, size: onCover ? 60 : 48, font: T.fontHeading })] }));
+    if (info.kicker) out.push(new Paragraph({ alignment, spacing: { before: top, after: 120 }, children: [new TextRun({ text: info.kicker.toUpperCase(), bold: true, color: T.kicker, size: 26, characterSpacing: 40, font: T.fontHeading })] }));
+    out.push(new Paragraph({ alignment, spacing: { before: info.kicker ? 0 : top, after: 160 }, children: [new TextRun({ text: info.mainTitle, bold: true, color: T.title, size: onCover ? 60 : 48, font: T.fontHeading })] }));
     out.push(new Paragraph({
+      alignment,
       spacing: { before: 0, after: onCover ? 600 : 120 },
       border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: T.h1Rule, space: 12 } },
       children: info.subtitle ? [new TextRun({ text: info.subtitle, color: T.subtitle, size: 28 })] : [],
