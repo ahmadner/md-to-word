@@ -103,7 +103,8 @@
 @media print {
   .doc { max-width: none; padding: 0; font-size: 11pt; }
   .doc .cover:not(.inline) { border: 0; break-after: page; }
-  .doc .toc, .doc .doc-control { border: 0; break-after: page; }
+  .doc .toc, .doc .doc-control { border: 0; }
+  .doc.section-breaks .toc, .doc.section-breaks .doc-control { break-after: page; }
   .doc.section-breaks h2.wl1 { break-before: page; margin-top: 0; }
   .doc .page-band { display: none; }
   .doc h2, .doc h3, .doc h4, .doc h5 { break-after: avoid; }

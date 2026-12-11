@@ -139,7 +139,7 @@ export function initLayoutPanel({ getLayout, setLayout, values, themeStyle, noti
       <section>
         <h3>Pages</h3>
         ${toggle('cover', layout.cover, 'Cover page', 'A single # Title and the table under it get a page of their own.')}
-        ${toggle('sectionBreaks', layout.sectionBreaks, 'Start main sections on a new page', 'Off keeps sections flowing, so short documents stay short.')}
+        ${toggle('sectionBreaks', layout.sectionBreaks, 'Start main sections on a new page', 'Also puts the contents and the document control table on pages of their own. Off keeps everything flowing.')}
       </section>
       <section><h3>Header</h3>${bandEditor('header')}</section>
       <section><h3>Footer</h3>${bandEditor('footer')}
