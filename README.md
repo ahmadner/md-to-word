@@ -133,8 +133,8 @@ All editing commands go through the browser's own editing pipeline, so `Ctrl`+`Z
 | Format | File | What you get |
 |--------|------|--------------|
 | **Word** | `.docx` | A4 document with cover page, field-based TOC, the designed header and footer, styled tables, callouts, code boxes, diagrams as 3× PNGs and images at full resolution |
-| **Markdown** | `.md` | Your text exactly as edited. Images are *not* inside it — the app says so if the document has any |
-| **Markdown + images** | `.zip` | The `.md` plus its `images/` folder, so the document renders correctly on GitHub or in another editor. Re-open the `.zip` here to carry on editing |
+| **Markdown** | `.md` | Your text exactly as edited. Images are *not* inside it — the app says so if the document has any. Untick *Keep align and page break tags* under it in the menu to save plain Markdown without the `<!-- align -->` and `<!-- pagebreak -->` markers |
+| **Project** | `.zip` | Everything needed to carry on editing: the `.md` with all its tags, its `images/` folder, the header, footer and watermark images in `layout-assets/`, and `md-to-word.json` with the layout settings (header, footer, page numbers, features, document control data) and the theme. Opening it here restores all of it. The `.md` and `images/` still render on GitHub or in another editor. The settings file has a `format` and a `version`; it is checked on open, and a file from a newer version is refused |
 | **Web page** | `.html` | One self-contained file: the preview markup, `preview.css` inlined, theme variables applied and every image embedded as a full-resolution data URI |
 | **PDF** | `.pdf` | A real PDF file built in the browser with pdfmake, with the same cover, header, footer, page numbers, contents, document control table and watermark as the Word file. Text is selectable and searchable |
 
@@ -345,7 +345,7 @@ a settings form in [`layout-panel.js`](layout-panel.js), and their output in `md
 
 ## Architecture
 
-No framework, no build, no transpilation: fourteen ES modules of plain JavaScript plus two
+No framework, no build, no transpilation: fifteen ES modules of plain JavaScript plus two
 stylesheets. The key design decision is that **`preview.js` imports the parser from `md2docx.js`** —
 the preview and the Word writer cannot drift apart, because they consume the same block and inline
 trees.
@@ -356,6 +356,7 @@ flowchart TD
     A --> M["md2docx.js — parser + .docx layout"]
     A --> P["preview.js + preview.css"]
     A --> Z["zip.js"]
+    A --> PJ["project.js"]
     A --> TP["theme-panel.js"]
     A --> IP["images-panel.js"]
     A --> IE["image-editor.js"]
@@ -389,6 +390,7 @@ flowchart TD
 | [`images.js`](images.js) | 449 | IndexedDB store, magic-byte format detection, EXIF orientation, HEIC/TIFF conversion, the edit-recipe engine, and the Word/preview/export encoders |
 | [`image-editor.js`](image-editor.js) | 247 | The crop / adjust / resize dialog, working on a reduced copy |
 | [`images-panel.js`](images-panel.js) | 100 | Image list, missing-reference list, insert / edit / download / delete |
+| [`project.js`](project.js) | 49 | The project settings file inside the `.zip`: writing it, checking it on open and mapping its images to new ids |
 | [`zip.js`](zip.js) | 106 | A ~100-line zip reader and writer: stored output, stored and deflated input via `DecompressionStream` |
 | [`sample.md`](sample.md) | 77 | Example document exercising the cover page, TOC, tables, a diagram, code and a callout |
 
@@ -403,7 +405,7 @@ Everything heavy is deferred until it is actually needed:
 | `vendor/heic2any.min.js` (1.4 MB) | First HEIC/HEIF image added |
 | `vendor/UTIF.js` + `vendor/pako_inflate.min.js` | First TIFF image added |
 
-The initial page load is therefore just the fourteen small modules and two stylesheets.
+The initial page load is therefore just the fifteen small modules and two stylesheets.
 
 ---
 

@@ -70,6 +70,22 @@ export function splitAlign(text) {
   return { text: rest, align };
 }
 
+export function stripCustomTags(markdown) {
+  let fence = null;
+  let dropped = false;
+  const out = [];
+  for (const line of markdown.split('\n')) {
+    const m = fenceRe.exec(line);
+    if (fence) { if (line.trim() === fence) fence = null; out.push(line); continue; }
+    if (alignRe.test(line) || pageBreakRe.test(line)) { dropped = true; continue; }
+    if (dropped && !line.trim() && (!out.length || !out[out.length - 1].trim())) continue;
+    dropped = false;
+    if (m) fence = m[1];
+    out.push(fence ? line : line.replace(inlineAlignRe, (all, _, at, str) => (at > 0 && at + all.length < str.length ? ' ' : '')));
+  }
+  return out.join('\n');
+}
+
 export function parseBlocks(lines) {
   const blocks = [];
   let align = null;

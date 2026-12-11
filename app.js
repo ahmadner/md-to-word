@@ -1,6 +1,6 @@
 // Markdown workspace: open a file, edit it with a live preview, export it as Word, Markdown, HTML or PDF.
 import {
-  markdownToDocx, analyzeDocument, alignRe, inlineAlignRe, splitAlign, headingRe, listRe, fenceRe, isBlockStart,
+  markdownToDocx, analyzeDocument, stripCustomTags, alignRe, inlineAlignRe, splitAlign, headingRe, listRe, fenceRe, isBlockStart,
 } from './md2docx.js';
 import { markdownToPdf } from './md2pdf.js';
 import { renderPreview } from './preview.js';
@@ -9,9 +9,11 @@ import { DEFAULT_PRESET, presetTheme, normalizeTheme, resolveTheme, themeStyle, 
 import { initThemePanel } from './theme-panel.js';
 import {
   loadImages, clearImages, addImageFiles, getImage, previewImage, normalizePath, loadScript, blobToDataUrl,
-  wordImage, externalWordImage, pdfImage, finalBlob, changesPixels, loadAssets, assetUrl, ACCEPT as IMAGE_ACCEPT,
+  wordImage, externalWordImage, pdfImage, finalBlob, changesPixels, loadAssets, assetUrl, getAsset, addAsset, removeAsset,
+  ACCEPT as IMAGE_ACCEPT,
 } from './images.js';
-import { normalizeLayout, templateValues } from './layout.js';
+import { normalizeLayout, templateValues, layoutAssetIds } from './layout.js';
+import { PROJECT_FILE, assetPath, projectManifest, readManifest, remapLayoutAssets } from './project.js';
 import { exportAssets, previewWatermark } from './layout-assets.js';
 import { initLayoutPanel } from './layout-panel.js';
 import { createZip, readZip } from './zip.js';
@@ -44,7 +46,7 @@ const store = {
   get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } },
 };
-const prefs = { view: 'split', outline: false, appearance: 'system', ...store.get(PREFS_KEY) };
+const prefs = { view: 'split', outline: false, appearance: 'system', mdTags: true, ...store.get(PREFS_KEY) };
 
 function download(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -201,21 +203,49 @@ async function openFiles(list) {
   insertImages(await addImages(files));
 }
 
-/** A .zip with a Markdown file and its images, as written by "Markdown + images". */
+/** A .zip with a Markdown file and its images, plus the layout, theme and layout images when it is a project. */
 async function openZip(file) {
   try {
     const entries = await readZip(file);
-    const md = entries.filter((e) => /\.(md|markdown)$/i.test(e.name)).sort((a, b) => a.name.split('/').length - b.name.split('/').length)[0];
+    const byName = new Map(entries.map((e) => [e.name, e]));
+    const settings = byName.get(PROJECT_FILE);
+    const project = settings ? readManifest(new TextDecoder().decode(settings.data), (path) => byName.has(path)) : null;
+    const md = (project && byName.get(project.document)) ||
+      entries.filter((e) => /\.(md|markdown)$/i.test(e.name)).sort((a, b) => a.name.split('/').length - b.name.split('/').length)[0];
     if (!md) throw new Error('it has no Markdown file');
     if (!confirmReplace()) return;
     const dir = md.name.slice(0, md.name.lastIndexOf('/') + 1);
-    const pics = entries.filter((e) => e !== md && e.name.startsWith(dir) && /\.(jpe?g|png|gif|bmp|webp|avif|svg|ico|tiff?|heic|heif|jxl)$/i.test(e.name));
+    const pics = entries.filter((e) => e !== md && e.name.startsWith(dir) && !(project && [...project.assets.values()].includes(e.name)) &&
+      /\.(jpe?g|png|gif|bmp|webp|avif|svg|ico|tiff?|heic|heif|jxl)$/i.test(e.name));
     const files = pics.map((e) => new File([e.data], e.name.split('/').pop()));
     const paths = new Map(files.map((x, i) => [x, pics[i].name.slice(dir.length)]));
     await openDocument(md.name.split('/').pop(), new TextDecoder().decode(md.data), { images: files, pathFor: (x) => paths.get(x) });
+    if (project) await applyProject(project, byName);
   } catch (e) {
     failOpen(`Could not open ${file.name}: ${firstLine(e)}`);
   }
+}
+
+async function applyProject(project, byName) {
+  const previous = layoutAssetIds(layout);
+  const ids = new Map();
+  const failed = [];
+  for (const [id, path] of project.assets) {
+    try {
+      ids.set(id, (await addAsset(new File([byName.get(path).data], path.split('/').pop()))).id);
+    } catch {
+      failed.push(path.split('/').pop());
+    }
+  }
+  if (project.theme) {
+    try { applyTheme(normalizeTheme(project.theme)); } catch { failed.push('theme'); }
+  }
+  applyLayout(remapLayoutAssets(project.layout, ids));
+  const used = new Set(layoutAssetIds(layout));
+  for (const id of previous) if (!used.has(id)) await removeAsset(id);
+  layoutPanel.render();
+  themePanel.render();
+  if (failed.length) toast('err', `Some project parts could not be restored: ${failed.map(esc).join(', ')}`, 0);
 }
 
 /** Stores image files; returns [{ path, name }] for the ones added and reports the ones that failed. */
@@ -682,15 +712,16 @@ const exporters = {
     }
   },
   md() {
-    download(new Blob([editor.value], { type: 'text/markdown;charset=utf-8' }), `${state.name}.md`);
+    const text = prefs.mdTags ? editor.value : stripCustomTags(editor.value);
+    download(new Blob([text], { type: 'text/markdown;charset=utf-8' }), `${state.name}.md`);
     state.clean = editor.value;
     saveDraftNow();
     const stored = state.images.some((src) => !isExternal(src) && getImage(src));
     toast('ok', `Saved <strong>${esc(state.name)}.md</strong>` +
-      (stored ? '<ul><li>The images are not inside a .md file. Use Export → Markdown + images to keep them together.</li></ul>' : ''), stored ? 9000 : 4000);
+      (stored ? '<ul><li>The images and layout are not inside a .md file. Use Export → Project to keep them together.</li></ul>' : ''), stored ? 9000 : 4000);
   },
   async zip() {
-    toast('', '<span class="spinner"></span>Packing the Markdown and images…', 0);
+    toast('', '<span class="spinner"></span>Packing the project…', 0);
     try {
       let text = editor.value;
       const files = [];
@@ -707,11 +738,14 @@ const exporters = {
         }
         files.push({ name, data: blob });
       }
-      const zip = await createZip([{ name: `${state.name}.md`, data: text }, ...files]);
+      const assets = layoutAssetIds(layout).map(getAsset).filter(Boolean).map((r) => ({ id: r.id, path: assetPath(r.id, r.blob.type), data: r.blob }));
+      const mdName = `${state.name}.md`;
+      const manifest = projectManifest({ document: mdName, layout, theme, assets });
+      const zip = await createZip([{ name: mdName, data: text }, ...files, ...assets.map(({ path, data }) => ({ name: path, data })), { name: PROJECT_FILE, data: manifest }]);
       download(zip, `${state.name}.zip`);
       state.clean = editor.value;
       saveDraftNow();
-      toast('ok', `Saved <strong>${esc(state.name)}.zip</strong> with ${files.length} image${files.length === 1 ? '' : 's'} (${kb(zip.size)}). Open it here again to keep editing.`, 6000);
+      toast('ok', `Saved <strong>${esc(state.name)}.zip</strong> with the text, ${files.length} image${files.length === 1 ? '' : 's'}, the layout and the theme (${kb(zip.size)}). Open it here again to keep editing.`, 6000);
     } catch (e) {
       toast('err', `Could not create the .zip file.<pre>${esc(String(e.message || e))}</pre>`, 0);
     }
@@ -765,6 +799,8 @@ async function loadWordImage(src) {
 }
 
 const menu = $('exportMenu'), menuBtn = $('exportBtn');
+$('mdTags').checked = prefs.mdTags;
+$('mdTags').addEventListener('change', (e) => { prefs.mdTags = e.target.checked; store.set(PREFS_KEY, prefs); });
 function toggleMenu(open = menu.hidden) {
   menu.hidden = !open;
   menuBtn.setAttribute('aria-expanded', String(open));

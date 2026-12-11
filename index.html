@@ -26,7 +26,7 @@
         <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/>
       </svg>
       <strong>Drop a Markdown file here</strong>
-      <span>or click to choose a .md file, a .zip with its images, or images (Markdown up to 5 MB)</span>
+      <span>or click to choose a .md file, a project .zip, or images (Markdown up to 5 MB)</span>
       <input type="file" id="file" multiple>
     </label>
 
@@ -67,7 +67,7 @@
       <button type="button" data-view="split" aria-pressed="false">Split</button>
       <button type="button" data-view="preview" aria-pressed="false">Preview</button>
     </div>
-    <button class="btn" id="openBtn" type="button" data-icon="open" title="Open a Markdown file, a .zip with images, or images"><span class="label">Open</span></button>
+    <button class="btn" id="openBtn" type="button" data-icon="open" title="Open a Markdown file, a project .zip, or images"><span class="label">Open</span></button>
     <input type="file" id="openFile" multiple hidden>
     <button class="btn" id="newBtn" type="button" data-icon="new" title="Start a blank document"><span class="label">New</span></button>
     <button class="btn" id="imagesBtn" type="button" data-icon="images" aria-expanded="false" aria-controls="imagesPanel" title="Images in this document"><span class="label">Images</span></button>
@@ -78,7 +78,8 @@
       <div class="menu" id="exportMenu" role="menu" hidden>
         <button type="button" role="menuitem" data-export="docx">Word document<small>.docx with cover page, contents and diagrams</small></button>
         <button type="button" role="menuitem" data-export="md">Markdown<small>.md file with your edits (Ctrl+S)</small></button>
-        <button type="button" role="menuitem" data-export="zip">Markdown + images<small>.zip with the .md file and its images folder</small></button>
+        <label class="menu-check"><input type="checkbox" id="mdTags"> Keep align and page break tags in the .md file</label>
+        <button type="button" role="menuitem" data-export="zip">Project<small>.zip with the text, images, layout and theme; open it here to keep editing</small></button>
         <button type="button" role="menuitem" data-export="html">Web page<small>.html file that opens in any browser</small></button>
         <button type="button" role="menuitem" data-export="pdf">PDF<small>.pdf file with the same layout as Word</small></button>
       </div>
