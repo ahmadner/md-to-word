@@ -57,6 +57,13 @@ code { font-family: Consolas, "Cascadia Mono", Menlo, monospace; }
 .features { margin: 20px 2px 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
 .features li { margin: 2px 0; }
 .features code { font-size: 12px; }
+.about { margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; font-size: 13px; }
+.about h2 { margin: 0 0 6px; font-size: 15px; color: var(--accent); }
+.about p { margin: 0 0 10px; color: var(--muted); }
+.about-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.about-meta dt { color: var(--muted); }
+.about-meta dd { margin: 0; }
+.about-meta a { color: var(--accent); }
 .start footer { margin: 16px 2px 0; color: var(--muted); font-size: 13px; }
 .start footer a { color: var(--accent); }
 
