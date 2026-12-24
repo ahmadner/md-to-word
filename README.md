@@ -308,7 +308,7 @@ the same way to the preview, the Word file, the PDF and the web page.
 | **Page numbers** | Position (header or footer, left / center / right), format (`Page 1 of 9`, `Page 1`, `1`, `1 / 9`, `– 1 –`), numerals (1, i, I, a, A) and the starting number. The cover counts as page one but shows no number |
 | **Table of contents** | Adds a contents page with one to three heading levels. A `## Contents` heading in the text is used instead when there is one |
 | **Document control** | A first-page table: document ID, version, status, classification, owner, reviewer, approver and date, plus version history and team tables. Empty fields fall back to the cover table and are otherwise left out |
-| **Watermark** | Text (colour, size, bold) or an image (width), with opacity and direction, behind the content of every page |
+| **Watermark** | Text (colour, size, bold) or an image (width), with opacity and direction, behind the content of every page. It shows through table rows, code, notes and diagrams: the preview, the PDF and the web page make their tints see-through, and Word, which has no see-through shading, leaves light tints out while the watermark is on. Dark fills, such as most table headers, stay solid to keep their text readable |
 
 Header and footer fields: `{title}`, `{subtitle}`, `{version}`, `{date}`, `{author}`, `{status}`, `{today}` and
 `{file}`. A part between ` · ` separators is dropped when all its fields are empty, so `Version {version} · {date}`
@@ -384,7 +384,7 @@ flowchart TD
 | [`layout-panel.js`](layout-panel.js) | 314 | The Layout panel UI, including the drag-to-place header and footer editor |
 | [`preview.js`](preview.js) | 182 | Renders the same trees to escaped HTML that mirrors the Word layout |
 | [`preview.css`](preview.css) | 91 | Document styling, driven entirely by CSS custom properties — also inlined into HTML exports |
-| [`theme.js`](theme.js) | 166 | Presets, font stacks, colour maths (`mix`, `contrast`, `legible`) and `resolveTheme()`, which turns three colours into every element token |
+| [`theme.js`](theme.js) | 166 | Presets, font stacks, colour maths (`mix`, `contrast`, `legible`, `seeThrough`) and `resolveTheme()`, which turns three colours into every element token |
 | [`theme-panel.js`](theme-panel.js) | 120 | The Theme panel UI |
 | [`diagrams.js`](diagrams.js) | 104 | Lazy Mermaid loading, themed configuration, render queue and cache, SVG → PNG for Word |
 | [`images.js`](images.js) | 449 | IndexedDB store, magic-byte format detection, EXIF orientation, HEIC/TIFF conversion, the edit-recipe engine, and the Word/preview/export encoders |

@@ -763,7 +763,7 @@ const exporters = {
       }
       for (const img of doc.querySelectorAll('img.band-img')) img.src = await blobToDataUrl(await (await fetch(img.src)).blob());
       const mark = await previewWatermark(layout, themeTokens.fontBodyStack);
-      const style = themeStyle(themeTokens) + (mark ? `; --watermark: url("${await blobToDataUrl(await (await fetch(mark)).blob())}")` : '');
+      const style = previewStyle(mark && await blobToDataUrl(await (await fetch(mark)).blob()));
       const page = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n` +
         `<title>${esc(state.title || state.name)}</title>\n<style>\nbody { margin: 0; background: ${themeTokens.page}; }\n${css}</style>\n</head>\n<body>\n` +
         `<article class="${esc(preview.className)}" style="${esc(style)}">\n${doc.innerHTML}\n</article>\n</body>\n</html>\n`;
@@ -830,8 +830,9 @@ document.addEventListener('keydown', (e) => {
 let theme = (() => { try { return normalizeTheme(store.get(THEME_KEY)); } catch { return presetTheme(DEFAULT_PRESET); } })();
 let themeTokens = resolveTheme(theme);
 
-let watermarkStyle = '';
-const stylePreview = () => preview.setAttribute('style', themeStyle(themeTokens) + watermarkStyle);
+let watermarkUrl = null;
+const previewStyle = (mark) => themeStyle(themeTokens, { watermark: Boolean(mark) }) + (mark ? `; --watermark: url("${mark}")` : '');
+const stylePreview = () => preview.setAttribute('style', previewStyle(watermarkUrl));
 
 function applyTheme(next, save = true) {
   theme = next;
@@ -851,10 +852,9 @@ let layoutPanel = null;
 
 const refreshWatermark = debounce(async () => {
   try {
-    const url = await previewWatermark(layout, themeTokens.fontBodyStack);
-    watermarkStyle = url ? `; --watermark: url("${url}")` : '';
+    watermarkUrl = await previewWatermark(layout, themeTokens.fontBodyStack);
   } catch (e) {
-    watermarkStyle = '';
+    watermarkUrl = null;
     toast('err', `Could not draw the watermark: ${esc(firstLine(e))}`);
   }
   stylePreview();

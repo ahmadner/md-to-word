@@ -1,7 +1,8 @@
 import {
-  parseInline, plain, isContents, analyzeDocument, loadResources, themeColors, columnWidths, fitImage, fitDiagram,
+  parseInline, plain, isContents, analyzeDocument, loadResources, themeColors, withoutLightFills, columnWidths, fitImage, fitDiagram,
   CONTENT_W, CONTENT_PX,
 } from './md2docx.js';
+import { seeThrough } from './theme.js';
 import {
   PAGE_MM, BANDS, normalizeLayout, templateValues, bandSlots, pageLabel, formatNumber, controlTables,
 } from './layout.js';
@@ -34,7 +35,7 @@ export async function markdownToPdf(markdown, {
   const headingAlign = (b) => (b.align ? { alignment: b.align } : {});
   const info = analyzeDocument(markdown, fallbackTitle || 'Document');
   const { blocks, titleBlock, metaBlock } = info;
-  const { diagrams, images, notes } = await loadResources(blocks, { renderDiagram, loadImage });
+  const { diagrams, images, notes } = await loadResources(blocks, { renderDiagram, loadImage, transparent: Boolean(assets.watermark) });
   const features = layout.features;
   const numbers = layout.pageNumbers;
   const values = templateValues(info, layout, fileName);
@@ -62,6 +63,17 @@ export async function markdownToPdf(markdown, {
   }
   const watermark = assets.watermark ? { ...assets.watermark, key: picture(assets.watermark.url) } : null;
 
+  const inlineCodeFill = watermark ? withoutLightFills(T).inlineCode : T.inlineCode;
+  const cellFill = (fill) => {
+    if (!fill || !watermark) return { fillColor: fill };
+    const { color, opacity } = seeThrough(fill, T.page);
+    return { fillColor: color, fillOpacity: opacity };
+  };
+  const boxFill = (fill) => {
+    const { fillColor, fillOpacity = 1 } = cellFill(fill);
+    return { fillColor: () => fillColor, fillOpacity: () => fillOpacity };
+  };
+
   function imageNode(seg, maxWidthPx = CONTENT_PX) {
     const img = images.get(seg.src);
     if (!img || img.error || !img.url) return { text: `[Image: ${seg.alt || seg.src}]`, italics: true, color: T.muted };
@@ -79,7 +91,7 @@ export async function markdownToPdf(markdown, {
       font: mono ? MONO : undefined,
       fontSize: seg.code && !base.heading ? (base.fontSize || SIZES.body) - 1 : undefined,
       color: seg.link ? T.link : base.color,
-      background: seg.code && !base.noCodeFill ? T.inlineCode : undefined,
+      background: seg.code && !base.noCodeFill ? inlineCodeFill : undefined,
       decoration: decoration.length ? decoration : undefined,
     };
     if (seg.link && seg.link.startsWith('#')) {
@@ -113,7 +125,7 @@ export async function markdownToPdf(markdown, {
     const keyCol = all[0].length === 2;
     const cell = (text, c, opts) => ({
       ...rich(text, { fontSize: SIZES.table, bold: opts.bold, color: opts.color, noCodeFill: true, maxImageWidth: (widths[c] - 2) / PX }, { alignment: b.aligns[c] || 'left' }),
-      fillColor: opts.fill,
+      ...cellFill(opts.fill),
       fontSize: SIZES.table,
     });
     const body = [];
@@ -135,21 +147,23 @@ export async function markdownToPdf(markdown, {
   function codeBlock(lines, total = CONTENT) {
     const list = lines.length ? lines : [''];
     const mono = list.every((l) => WIN_ANSI.test(l));
-    const last = list.length - 1;
     return {
       unbreakable: list.length <= 45 || undefined,
       table: {
         widths: [total - 17],
-        body: list.map((l) => [{ text: l.length ? l : ' ', font: mono ? MONO : SANS, fontSize: SIZES.code, color: T.codeText, preserveLeadingSpaces: true, lineHeight: 1 }]),
+        body: [[{
+          stack: list.map((l, i) => ({ text: l.length ? l : ' ', margin: [0, i ? 1.2 : 0, 0, 0], preserveLeadingSpaces: true })),
+          font: mono ? MONO : SANS, fontSize: SIZES.code, color: T.codeText, lineHeight: 1,
+        }]],
       },
       layout: {
-        fillColor: () => T.codeFill,
-        hLineWidth: (i, node) => (i === 0 || i === node.table.body.length ? 0.5 : 0),
+        ...boxFill(T.codeFill),
+        hLineWidth: () => 0.5,
         vLineWidth: () => 0.5,
         hLineColor: () => T.codeBorder,
         vLineColor: () => T.codeBorder,
         paddingLeft: () => 8, paddingRight: () => 8,
-        paddingTop: (i) => (i === 0 ? 5 : 0.6), paddingBottom: (i) => (i === last ? 5 : 0.6),
+        paddingTop: () => 5, paddingBottom: () => 5,
       },
       margin: [0, 0, 0, 10],
     };
@@ -204,7 +218,7 @@ export async function markdownToPdf(markdown, {
       unbreakable: true,
       table: { widths: [inner], body: [[{ stack: children.length ? children : [' '] }]] },
       layout: {
-        fillColor: () => T.noteFill,
+        ...boxFill(T.noteFill),
         hLineWidth: () => 0,
         vLineWidth: (i) => (i === 0 ? 3 : 0),
         vLineColor: () => T.noteBar,

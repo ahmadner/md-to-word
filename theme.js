@@ -26,6 +26,17 @@ function legible(color, bg, min) {
   }
   return toward;
 }
+export function seeThrough(fill, page) {
+  const base = toRgb(page);
+  const target = toRgb(fill);
+  const opacity = Math.max(...target.map((v, i) => (v > base[i] ? (v - base[i]) / (255 - base[i]) : v < base[i] ? (base[i] - v) / base[i] : 0)));
+  if (!opacity) return { color: toHex(target), opacity };
+  return { color: toHex(target.map((v, i) => base[i] + (v - base[i]) / opacity)), opacity };
+}
+const cssFill = (fill, page) => {
+  const { color, opacity } = seeThrough(fill, page);
+  return `rgba(${toRgb(color).join(', ')}, ${Math.round(opacity * 1000) / 1000})`;
+};
 export const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 
 // ---------- Fonts ----------
@@ -136,13 +147,14 @@ export function resolveTheme(theme) {
 }
 
 /** CSS custom properties for the preview and the HTML export (see preview.css). */
-export function themeStyle(t) {
+export function themeStyle(t, { watermark = false } = {}) {
+  const fill = (color) => (watermark ? cssFill(color, t.page) : color);
   const vars = {
     page: t.page, text: t.text, muted: t.muted, title: t.title, kicker: t.kicker, subtitle: t.subtitle,
     h1: t.h1, 'h1-rule': t.h1Rule, h2: t.h2, h3: t.h3, h4: t.h4, link: t.link,
-    th: t.tableHeader, 'th-text': t.tableHeaderText, band: t.tableBand, rule: t.tableBorder, key: t.keyFill,
-    'note-bar': t.noteBar, 'note-fill': t.noteFill, 'code-fill': t.codeFill, 'code-border': t.codeBorder,
-    'code-text': t.codeText, 'inline-code': t.inlineCodeFill, 'font-heading': t.fontHeadingStack, 'font-body': t.fontBodyStack,
+    th: fill(t.tableHeader), 'th-text': t.tableHeaderText, band: fill(t.tableBand), rule: t.tableBorder, key: fill(t.keyFill),
+    'note-bar': t.noteBar, 'note-fill': fill(t.noteFill), 'code-fill': fill(t.codeFill), 'code-border': t.codeBorder,
+    'code-text': t.codeText, 'inline-code': fill(t.inlineCodeFill), 'font-heading': t.fontHeadingStack, 'font-body': t.fontBodyStack,
   };
   return Object.entries(vars).map(([k, v]) => `--${k}: ${v}`).join('; ');
 }
