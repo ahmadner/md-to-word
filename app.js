@@ -64,7 +64,7 @@ const loadDocx = () => loadScript('vendor/docx.iife.js').then(() => window.docx)
 async function loadPdfMake() {
   await loadScript('vendor/pdfmake.min.js');
   await loadScript('vendor/pdfmake-vfs-fonts.js');
-  await loadScript('vendor/pdfmake-courier.js');
+  await loadScript('vendor/pdfmake-dejavu-mono.js');
   return window.pdfMake;
 }
 

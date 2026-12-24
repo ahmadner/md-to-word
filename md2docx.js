@@ -53,6 +53,7 @@ function splitRow(line) {
 
 const isSep = (l) => l.includes('-') && /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l.trim());
 export const listRe = /^(\s*)([*+-]|\d+[.)])\s+(.*)$/;
+const MAX_LIST_NUMBER = 999999999;
 export const fenceRe = /^\s*(```+|~~~+)\s*([\w+-]*)/;
 export const headingRe = /^\s{0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/;
 const hrRe = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
@@ -144,7 +145,7 @@ export function parseBlocks(lines) {
           const ind = m[1].length;
           while (indents.length && indents[indents.length - 1] > ind) indents.pop();
           if (!indents.length || indents[indents.length - 1] < ind) indents.push(ind);
-          items.push({ level: Math.min(2, indents.length - 1), ordered: /\d/.test(m[2]), ...splitAlign(m[3]) });
+          items.push({ level: Math.min(2, indents.length - 1), ordered: /\d/.test(m[2]), number: /\d/.test(m[2]) ? Math.min(parseInt(m[2], 10), MAX_LIST_NUMBER) : undefined, ...splitAlign(m[3]) });
           i++;
         } else if (l.trim() && !isBlockStart(lines, i)) {
           const last = items[items.length - 1];
@@ -537,11 +538,14 @@ export async function markdownToDocx(markdown, {
   }
 
   let listInstance = 0;
+  const listStarts = new Set([1]);
   function listParas(b, inBox = false) {
     const inst = ++listInstance;
+    const start = b.items.find((it) => it.ordered && it.level === 0)?.number ?? 1;
+    listStarts.add(start);
     return b.items.map((it, idx) => new Paragraph({
       alignment: alignOf(it.align || b.align || layout.textAlign),
-      numbering: { reference: it.ordered ? 'numbers' : 'bullets', level: it.level, instance: it.ordered ? inst : undefined },
+      numbering: { reference: it.ordered ? `numbers-${start}` : 'bullets', level: it.level, instance: it.ordered ? inst : undefined },
       spacing: { before: 0, after: idx === b.items.length - 1 && !inBox ? 140 : 60 },
       children: runs(it.text),
     }));
@@ -867,14 +871,14 @@ export async function markdownToDocx(markdown, {
             { level: 2, format: LevelFormat.BULLET, text: '▪', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 1200, hanging: 260 } } } },
           ],
         },
-        {
-          reference: 'numbers',
+        ...[...listStarts].map((start) => ({
+          reference: `numbers-${start}`,
           levels: [
-            { level: 0, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 400, hanging: 300 } } } },
+            { level: 0, start, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 400, hanging: 300 } } } },
             { level: 1, format: LevelFormat.LOWER_LETTER, text: '%2.', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 800, hanging: 300 } } } },
             { level: 2, format: LevelFormat.LOWER_ROMAN, text: '%3.', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 1200, hanging: 300 } } } },
           ],
-        },
+        })),
       ],
     },
     sections,

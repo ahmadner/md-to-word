@@ -54,14 +54,15 @@ function list(items, align = '') {
   const types = []; // ordered flag of each open list
   for (const it of items) {
     const level = Math.min(it.level, types.length);
+    const openOrdered = level === 0 && it.number !== 1 ? `<ol start="${Number(it.number)}">` : '<ol>';
     if (level === types.length) {
-      html += it.ordered ? '<ol>' : '<ul>';
+      html += it.ordered ? openOrdered : '<ul>';
       types.push(it.ordered);
     } else {
       while (types.length > level + 1) html += '</li>' + (types.pop() ? '</ol>' : '</ul>');
       html += '</li>';
       if (types[level] !== it.ordered) {
-        html += (types.pop() ? '</ol>' : '</ul>') + (it.ordered ? '<ol>' : '<ul>');
+        html += (types.pop() ? '</ol>' : '</ul>') + (it.ordered ? openOrdered : '<ul>');
         types.push(it.ordered);
       }
     }

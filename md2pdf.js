@@ -12,13 +12,58 @@ const PX = 0.75;
 const PAGE = { width: PAGE_MM.width * PT, height: PAGE_MM.height * PT };
 const MARGIN_X = PAGE_MM.marginX * PT;
 const CONTENT = PAGE.width - 2 * MARGIN_X;
-const MONO = 'Courier';
+const MONO = 'DejaVuSansMono';
 const SANS = 'Roboto';
-const WIN_ANSI = /^[\x09\x0A\x0D\x20-\x7E\xA0-\xFF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*$/;
+const SYMBOLS = /((?:(?![−∂∆∏∑√∞∫≈≠≤≥■◊○●])[\u2190-\u2BFF])+)/;
+const SUBSTITUTES = { '✅': '✔', '❌': '✘', '❎': '✘', '⭐': '★', '\uFE0F': '' };
 const SIZES = { body: 10.5, h1: 16, h2: 13, h3: 11, h4: 10.5, table: 9, code: 8.5 };
 const BULLETS = ['disc', 'circle', 'square'];
 const ORDERED = ['decimal', 'lower-alpha', 'lower-roman'];
 const PAGE_BREAK_STYLE = 'page-start';
+const MAX_PASSES = 4;
+
+const printable = (text) => text.replace(/[✅❌❎⭐\uFE0F]/g, (c) => SUBSTITUTES[c]);
+
+function symbolRuns(run, font) {
+  const base = typeof run === 'string' ? { text: run } : run;
+  if (typeof base.text !== 'string') return [withSymbols(base, font)];
+  const text = printable(base.text);
+  if ((base.font || font) === MONO && !base.italics) return [{ ...base, text }];
+  return text.split(SYMBOLS).map((part, i) => ({ ...base, text: part, ...(i % 2 ? { font: MONO, italics: false } : {}) })).filter((part) => part.text);
+}
+
+function withSymbols(node, inherited) {
+  if (Array.isArray(node)) return node.map((child) => withSymbols(child, inherited));
+  if (typeof node === 'string') return printable(node) === node && !SYMBOLS.test(node) ? node : { text: symbolRuns(node, inherited) };
+  if (!node) return node;
+  const font = node.font || inherited;
+  const out = { ...node };
+  for (const key of ['stack', 'ul', 'ol', 'columns']) if (node[key]) out[key] = withSymbols(node[key], font);
+  if (node.table) out.table = { ...node.table, body: withSymbols(node.table.body, font) };
+  if (Array.isArray(node.text)) out.text = node.text.flatMap((run) => symbolRuns(run, font));
+  else if (typeof node.text === 'string') {
+    const { link, linkToDestination } = node;
+    const runs = symbolRuns(node.text, font);
+    out.text = runs.length === 1 && !runs[0].font ? runs[0].text : runs.map((run) => ({ ...run, link, linkToDestination }));
+  }
+  return out;
+}
+
+function placeBookmarks({ outline, _root: root }, ids) {
+  const pages = root.data.Pages.data.Kids;
+  const queue = [...ids];
+  const pageOf = new Map();
+  const visit = (items) => {
+    for (const item of items) {
+      const id = queue.shift();
+      pageOf.set(id, pages.indexOf(item.outlineData.Dest[0]) + 1);
+      item.outlineData.Dest = new String(id);
+      visit(item.children);
+    }
+  };
+  visit(outline.children);
+  return pageOf;
+}
 
 const dataUrl = (bytes, type) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -82,13 +127,12 @@ export async function markdownToPdf(markdown, {
   }
 
   function piece(seg, base) {
-    const mono = seg.code && WIN_ANSI.test(seg.text);
     const decoration = [seg.strike && 'lineThrough', seg.link && 'underline'].filter(Boolean);
     const out = {
       text: seg.text,
       bold: seg.bold || base.bold || undefined,
       italics: seg.italic || base.italic || undefined,
-      font: mono ? MONO : undefined,
+      font: seg.code ? MONO : undefined,
       fontSize: seg.code && !base.heading ? (base.fontSize || SIZES.body) - 1 : undefined,
       color: seg.link ? T.link : base.color,
       background: seg.code && !base.noCodeFill ? inlineCodeFill : undefined,
@@ -146,14 +190,13 @@ export async function markdownToPdf(markdown, {
 
   function codeBlock(lines, total = CONTENT) {
     const list = lines.length ? lines : [''];
-    const mono = list.every((l) => WIN_ANSI.test(l));
     return {
       unbreakable: list.length <= 45 || undefined,
       table: {
         widths: [total - 17],
         body: [[{
-          stack: list.map((l, i) => ({ text: l.length ? l : ' ', margin: [0, i ? 1.2 : 0, 0, 0], preserveLeadingSpaces: true })),
-          font: mono ? MONO : SANS, fontSize: SIZES.code, color: T.codeText, lineHeight: 1,
+          stack: list.map((l) => ({ text: l.length ? l : ' ', preserveLeadingSpaces: true })),
+          font: MONO, fontSize: SIZES.code, color: T.codeText, lineHeight: 1,
         }]],
       },
       layout: {
@@ -177,7 +220,7 @@ export async function markdownToPdf(markdown, {
       open.length = Math.min(open.length, level + 1);
       let cur = open[level];
       if (!cur || cur.ordered !== it.ordered) {
-        const node = it.ordered ? { ol: [], type: ORDERED[level] } : { ul: [], type: BULLETS[level] };
+        const node = it.ordered ? { ol: [], type: ORDERED[level], start: level === 0 ? it.number : 1 } : { ul: [], type: BULLETS[level] };
         cur = { ordered: it.ordered, node, items: node.ol || node.ul };
         if (level === 0) roots.push(node);
         else open[level - 1].items.push(node);
@@ -239,9 +282,15 @@ export async function markdownToPdf(markdown, {
     return out;
   }
 
-  const sectionTitle = (text) => ({
+  let bookmarkIds = [];
+  const bookmark = (id, text, parentId) => {
+    bookmarkIds.push(id);
+    return { id, outline: true, outlineText: text, outlineParentId: parentId };
+  };
+
+  const sectionTitle = (id, text) => ({
     stack: [
-      { text, bold: true, color: T.h1, fontSize: SIZES.h1, margin: [0, 0, 0, 3] },
+      { text, ...bookmark(id, text), bold: true, color: T.h1, fontSize: SIZES.h1, margin: [0, 0, 0, 3] },
       { canvas: [{ type: 'line', x1: 0, y1: 0, x2: CONTENT, y2: 0, lineWidth: 1, lineColor: T.h1Rule }], margin: [0, 0, 0, 12] },
     ],
   });
@@ -254,7 +303,7 @@ export async function markdownToPdf(markdown, {
       { margin: [14, 0, 0, 1] },
       { color: T.muted, fontSize: 9.5, margin: [28, 0, 0, 0] },
     ];
-    return [sectionTitle(titleText), {
+    return [sectionTitle('section-contents', titleText), {
       table: {
         widths: ['*', 'auto'],
         dontBreakRows: true,
@@ -274,7 +323,7 @@ export async function markdownToPdf(markdown, {
   function controlNodes() {
     const c = features.control;
     const { details, history, team } = controlTables(c, info);
-    const out = [sectionTitle(c.title || 'Document control')];
+    const out = [sectionTitle('section-control', c.title || 'Document control')];
     if (details) out.push(table(details));
     if (history) out.push(subTitle('Version history'), table(history));
     if (team) out.push(subTitle('Team'), table(team));
@@ -284,7 +333,9 @@ export async function markdownToPdf(markdown, {
   function build(labels) {
     diagramIdx = 0;
     diagramNotes = [];
+    bookmarkIds = [];
     const content = [];
+    const ancestors = [];
     const part = (nodes, breakAfter) => {
       if (nodes.length) content.push({ stack: nodes, ...(breakAfter ? { pageBreak: 'after' } : { margin: [0, 0, 0, 14] }) });
     };
@@ -316,7 +367,6 @@ export async function markdownToPdf(markdown, {
           const base = { heading: true, noCodeFill: true, bold: true, fontSize: SIZES[`h${lvl}`], color: T[`h${lvl}`] };
           const node = {
             ...rich(b.text, base, headingAlign(b)),
-            id: `h-${b.slug}`,
             headlineLevel: lvl,
             fontSize: base.fontSize,
             bold: true,
@@ -324,6 +374,19 @@ export async function markdownToPdf(markdown, {
             style: lvl === 1 && layout.sectionBreaks && contentStarted ? PAGE_BREAK_STYLE : undefined,
             margin: [0, [18, 15, 12, 10][lvl - 1], 0, lvl === 1 ? 3 : [0, 6, 5, 4][lvl - 1]],
           };
+          const id = `h-${b.slug}`;
+          const title = plain(b.text).trim();
+          let line = node.stack ? node.stack.find((part) => part.text) : node.text && node;
+          if (title && !line) {
+            line = { text: '\u00A0', fontSize: 1, headlineLevel: lvl, style: node.style };
+            node.style = undefined;
+            content.push(line);
+          }
+          if (title) {
+            ancestors.length = Math.min(ancestors.length, lvl - 1);
+            Object.assign(line, bookmark(id, title, ancestors.findLast(Boolean)));
+            ancestors[lvl - 1] = id;
+          } else node.id = id;
           content.push(node);
           if (lvl === 1) content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: CONTENT, y2: 0, lineWidth: 1, lineColor: T.h1Rule }], margin: [0, 0, 0, 12] });
           break;
@@ -378,10 +441,10 @@ export async function markdownToPdf(markdown, {
       const rule = cfg.line ? thinLine(T.rule) : null;
       const height = cfg.size * 1.25;
       if (kind === 'header') {
-        return { margin: [MARGIN_X, PAGE_MM.header * PT, MARGIN_X, 0], stack: [row, rule && { ...rule, margin: [0, 4, 0, 0] }].filter(Boolean) };
+        return withSymbols({ margin: [MARGIN_X, PAGE_MM.header * PT, MARGIN_X, 0], stack: [row, rule && { ...rule, margin: [0, 4, 0, 0] }].filter(Boolean) });
       }
       const top = Math.max(2, (PAGE_MM.bottom - PAGE_MM.footer) * PT - height - (rule ? 5 : 0));
-      return { margin: [MARGIN_X, top, MARGIN_X, 0], stack: [rule && { ...rule, margin: [0, 0, 0, 4] }, row].filter(Boolean) };
+      return withSymbols({ margin: [MARGIN_X, top, MARGIN_X, 0], stack: [rule && { ...rule, margin: [0, 0, 0, 4] }, row].filter(Boolean) });
     };
 
     return {
@@ -410,29 +473,30 @@ export async function markdownToPdf(markdown, {
       },
       header: (currentPage, pageCount) => band('header', currentPage, pageCount),
       footer: (currentPage, pageCount) => band('footer', currentPage, pageCount),
-      content,
+      content: withSymbols(content),
     };
   }
 
-  const positions = new Map();
   const pageBreakBefore = (node, { getFollowingNodesOnPage, getNodesOnNextPage, getPreviousNodesOnPage }) => {
-    const page = node.pageNumbers[0];
-    let brk = false;
-    if (node.pageBreak) brk = false;
-    else if ([].concat(node.style || []).includes(PAGE_BREAK_STYLE)) brk = getPreviousNodesOnPage().length > 0;
-    else if (node.headlineLevel) brk = getFollowingNodesOnPage().every((n) => n.canvas || n.headlineLevel) && getNodesOnNextPage().length > 0;
-    if (node.id) positions.set(node.id, brk ? page + 1 : page);
-    return brk;
+    if (node.pageBreak) return false;
+    if ([].concat(node.style || []).includes(PAGE_BREAK_STYLE)) return getPreviousNodesOnPage().length > 0;
+    if (!node.headlineLevel) return false;
+    return getFollowingNodesOnPage().every((n) => n.canvas || n.headlineLevel) && getNodesOnNextPage().length > 0;
   };
 
-  const make = (labels) => pdfMake.createPdf({ ...build(labels), pageBreakBefore });
+  const render = async (labels) => {
+    const pdf = pdfMake.createPdf({ ...build(labels), pageBreakBefore });
+    const pageOf = placeBookmarks(await pdf.getStream(), bookmarkIds);
+    return { blob: await pdf.getBlob(), pageLabels: new Map([...pageOf].map(([id, page]) => [id, formatNumber(page - 1 + numbers.start, numbers.style)])) };
+  };
   const hasToc = Boolean(info.contents) || features.toc.enabled;
   let labels = null;
-  if (hasToc) {
-    await make(null).getBuffer();
-    labels = new Map([...positions].map(([id, page]) => [id, formatNumber(page - 1 + numbers.start, numbers.style)]));
+  let { blob, pageLabels } = await render(labels);
+  for (let pass = 1; hasToc && pass < MAX_PASSES; pass++) {
+    if (labels && [...pageLabels].every(([id, label]) => labels.get(id) === label)) break;
+    labels = pageLabels;
+    ({ blob, pageLabels } = await render(labels));
   }
-  const blob = await make(labels).getBlob();
   notes.push(...diagramNotes);
   if (missingLinks.size) notes.push(`Links to missing sections were left as plain text: ${[...missingLinks].join(', ')}`);
   return { blob, notes };
