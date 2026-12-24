@@ -136,10 +136,10 @@ All editing commands go through the browser's own editing pipeline, so `Ctrl`+`Z
 | **Markdown** | `.md` | Your text exactly as edited. Images are *not* inside it — the app says so if the document has any. Untick *Keep align and page break tags* under it in the menu to save plain Markdown without the `<!-- align -->` and `<!-- pagebreak -->` markers |
 | **Project** | `.zip` | Everything needed to carry on editing: the `.md` with all its tags, its `images/` folder, the header, footer and watermark images in `layout-assets/`, and `md-to-word.json` with the layout settings (header, footer, page numbers, features, document control data) and the theme. Opening it here restores all of it. The `.md` and `images/` still render on GitHub or in another editor. The settings file has a `format` and a `version`; it is checked on open, and a file from a newer version is refused |
 | **Web page** | `.html` | One self-contained file: the preview markup, `preview.css` inlined, theme variables applied and every image embedded as a full-resolution data URI |
-| **PDF** | `.pdf` | A real PDF file built in the browser with pdfmake, with the same cover, header, footer, page numbers, contents, document control table and watermark as the Word file. Text is selectable and searchable |
+| **PDF** | `.pdf` | A real PDF file built in the browser with pdfmake, with the same cover, header, footer, page numbers, contents, document control table and watermark as the Word file. Text is selectable and searchable, and every heading is a bookmark, so Chrome and other PDF readers show the contents in their sidebar |
 
 The Word library (1.4 MB) is fetched only the first time you export a `.docx`, the PDF library and its
-font (1.7 MB) only the first time you export a `.pdf`; Mermaid is fetched only when a document actually
+fonts (2.4 MB) only the first time you export a `.pdf`; Mermaid is fetched only when a document actually
 contains a diagram.
 
 ---
@@ -376,13 +376,13 @@ flowchart TD
 |------|-------|------|
 | [`index.html`](index.html) | 287 | Start page, workspace shell, side panels and the image-editor dialog |
 | [`styles.css`](styles.css) | 275 | App chrome, light/dark appearance, responsive layout, print rules |
-| [`app.js`](app.js) | 794 | Opening files, editor commands and shortcuts, outline, preview scheduling, all five exporters, draft persistence, panel wiring |
-| [`md2docx.js`](md2docx.js) | 824 | The Markdown parser (`parseBlocks`, `parseInline`, `plain`), the shared document analysis (`analyzeDocument`) and the whole `.docx` layout |
-| [`md2pdf.js`](md2pdf.js) | 416 | The same layout as a pdfmake document; a first pass finds the pages of the headings for the contents page |
+| [`app.js`](app.js) | 979 | Opening files, editor commands and shortcuts, outline, preview scheduling, all five exporters, draft persistence, panel wiring |
+| [`md2docx.js`](md2docx.js) | 889 | The Markdown parser (`parseBlocks`, `parseInline`, `plain`), the shared document analysis (`analyzeDocument`) and the whole `.docx` layout |
+| [`md2pdf.js`](md2pdf.js) | 503 | The same layout as a pdfmake document; it adds the headings as PDF bookmarks and reads their final pages back to number the contents page |
 | [`layout.js`](layout.js) | 271 | The page layout model: defaults, validation, header and footer fields, page number formats, the feature list |
 | [`layout-assets.js`](layout-assets.js) | 110 | Draws the watermark and prepares header, footer and watermark images for Word, PDF and the preview |
 | [`layout-panel.js`](layout-panel.js) | 314 | The Layout panel UI, including the drag-to-place header and footer editor |
-| [`preview.js`](preview.js) | 182 | Renders the same trees to escaped HTML that mirrors the Word layout |
+| [`preview.js`](preview.js) | 195 | Renders the same trees to escaped HTML that mirrors the Word layout |
 | [`preview.css`](preview.css) | 91 | Document styling, driven entirely by CSS custom properties — also inlined into HTML exports |
 | [`theme.js`](theme.js) | 166 | Presets, font stacks, colour maths (`mix`, `contrast`, `legible`, `seeThrough`) and `resolveTheme()`, which turns three colours into every element token |
 | [`theme-panel.js`](theme-panel.js) | 120 | The Theme panel UI |
@@ -430,7 +430,7 @@ CDN at runtime:
 | [Mermaid](https://github.com/mermaid-js/mermaid) | 11.17.2 | MIT | Rendering diagrams |
 | [heic2any](https://github.com/alexcorvi/heic2any) | 0.0.4 | MIT, bundling libheif and libde265 under LGPL-3.0 | Decoding iPhone HEIC photos |
 | [UTIF.js](https://github.com/photopea/UTIF.js) | 3.1.0 | MIT | Decoding TIFF |
-| [pdfmake](https://github.com/bpampuch/pdfmake) | 0.3.16 | MIT, with Roboto under Apache-2.0 | Building the `.pdf` file |
+| [pdfmake](https://github.com/bpampuch/pdfmake) | 0.3.16 | MIT, with Roboto under Apache-2.0 and DejaVu Sans Mono under its own free licence | Building the `.pdf` file |
 | [pako](https://github.com/nodeca/pako) | 1.0.11 | MIT and Zlib | Inflate support for UTIF |
 
 Everything else — the Markdown parser, the zip reader and writer, the colour maths, the image
@@ -478,8 +478,9 @@ private window or with site data blocked — it just reports that it cannot keep
   unusual font can shift the balance slightly.
 - Diagrams and images are capped at 860 px tall so they stay on one page.
 - Horizontal rules are not carried into Word.
-- The PDF uses Roboto (and Courier for code), because a browser cannot embed the fonts installed on
-  the computer. Scripts that Roboto does not cover, such as Arabic, need the Word export.
+- The PDF uses Roboto, and DejaVu Sans Mono for code, tree lines, arrows and check marks, because a
+  browser cannot embed the fonts installed on the computer. Scripts that Roboto does not cover, such as
+  Arabic, and most emoji need the Word export.
 
 ---
 
