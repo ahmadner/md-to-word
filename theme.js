@@ -152,7 +152,7 @@ export function themeStyle(t, { watermark = false } = {}) {
   const vars = {
     page: t.page, text: t.text, muted: t.muted, title: t.title, kicker: t.kicker, subtitle: t.subtitle,
     h1: t.h1, 'h1-rule': t.h1Rule, h2: t.h2, h3: t.h3, h4: t.h4, link: t.link,
-    th: fill(t.tableHeader), 'th-text': t.tableHeaderText, band: fill(t.tableBand), rule: t.tableBorder, key: fill(t.keyFill),
+    th: t.tableHeader, 'th-text': t.tableHeaderText, band: fill(t.tableBand), rule: t.tableBorder, key: fill(t.keyFill),
     'note-bar': t.noteBar, 'note-fill': fill(t.noteFill), 'code-fill': fill(t.codeFill), 'code-border': t.codeBorder,
     'code-text': t.codeText, 'inline-code': fill(t.inlineCodeFill), 'font-heading': t.fontHeadingStack, 'font-body': t.fontBodyStack,
   };
