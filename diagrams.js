@@ -78,7 +78,7 @@ export function diagramSvg(code) {
 export const readySvg = (code) => ready.get(keyFor(code)) || null;
 
 /** PNG of a diagram for Word: { data: Uint8Array, width, height } in CSS pixels. */
-export async function diagramPng(code) {
+export async function diagramPng(code, { transparent = false } = {}) {
   const background = themeVariables.background || '#ffffff';
   const el = new DOMParser().parseFromString(await diagramSvg(code), 'image/svg+xml').documentElement;
   const [, , w, h] = el.getAttribute('viewBox').split(/[\s,]+/).map(Number);
@@ -94,8 +94,10 @@ export async function diagramPng(code) {
   canvas.width = Math.ceil((w + 2 * PAD) * SCALE);
   canvas.height = Math.ceil((h + 2 * PAD) * SCALE);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = background;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!transparent) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.drawImage(img, PAD * SCALE, PAD * SCALE, w * SCALE, h * SCALE);
   const png = await new Promise((resolve, reject) => {
     try { canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('could not create the image'))), 'image/png'); } catch (e) { reject(e); }

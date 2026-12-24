@@ -10,6 +10,7 @@
 //   assets         layout images from layout-assets.js: { header, footer, watermark }
 //   fileName       name used by the {file} header and footer token
 
+import { seeThrough } from './theme.js';
 import { PAGE_MM, BANDS, normalizeLayout, templateValues, bandSlots, pageLabelParts, formatNumber, controlTables } from './layout.js';
 
 // ---------- Default theme (Navy) ----------
@@ -296,6 +297,14 @@ export function themeColors(theme = {}) {
   };
 }
 
+const LIGHT_FILL = 0.3;
+const FILLS = ['th', 'band', 'key', 'noteFill', 'codeFill', 'inlineCode'];
+
+export function withoutLightFills(colors) {
+  const light = FILLS.filter((key) => seeThrough(colors[key], colors.page).opacity <= LIGHT_FILL);
+  return { ...colors, ...Object.fromEntries(light.map((key) => [key, undefined])) };
+}
+
 function charDxa(ch, code) {
   if (code) return 90;
   if (ch === ' ') return 45;
@@ -348,14 +357,14 @@ export function fitDiagram(d) {
   return { width: Math.round(w * scale), height: Math.round(h * scale) };
 }
 
-export async function loadResources(blocks, { renderDiagram, loadImage }) {
+export async function loadResources(blocks, { renderDiagram, loadImage, transparent = false }) {
   const notes = [];
   const diagrams = new Map();
   for (const b of blocks) {
     if (b.type !== 'mermaid') continue;
     const code = b.lines.join('\n').trim();
     if (diagrams.has(code)) continue;
-    try { diagrams.set(code, await renderDiagram(code)); } catch (e) { diagrams.set(code, { error: String(e.message || e).split('\n')[0] }); }
+    try { diagrams.set(code, await renderDiagram(code, { transparent })); } catch (e) { diagrams.set(code, { error: String(e.message || e).split('\n')[0] }); }
   }
   const images = new Map();
   for (const src of imageSources(blocks)) {
@@ -382,13 +391,14 @@ export async function markdownToDocx(markdown, {
     VerticalAlign, TabStopType, Tab, SimpleField, NumberFormat, TextWrappingType,
     HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, HorizontalPositionAlign, VerticalPositionAlign,
   } = docx;
-  const T = themeColors(theme);
+  const colors = themeColors(theme);
+  const T = assets.watermark ? withoutLightFills(colors) : colors;
   const ALIGNMENTS = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED };
   const alignOf = (a) => ALIGNMENTS[a] || AlignmentType.LEFT;
   const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
   const info = analyzeDocument(markdown, fallbackTitle || 'Document');
   const { blocks, titleBlock, metaBlock } = info;
-  const { diagrams, images, notes } = await loadResources(blocks, { renderDiagram, loadImage });
+  const { diagrams, images, notes } = await loadResources(blocks, { renderDiagram, loadImage, transparent: Boolean(assets.watermark) });
   const features = layout.features;
   const tocDepth = features.toc.depth;
 
@@ -432,7 +442,7 @@ export async function markdownToDocx(markdown, {
         size: sg.code && !base.heading ? (base.size || 21) - 2 : base.size,
         color: sg.link ? T.link : base.color,
         underline: sg.link ? {} : undefined,
-        shading: sg.code && !base.noCodeFill ? { type: ShadingType.CLEAR, fill: T.inlineCode, color: 'auto' } : undefined,
+        shading: sg.code && !base.noCodeFill ? shadingOf(T.inlineCode) : undefined,
       });
       if (!seg.link) { out.push(mk(seg)); k++; continue; }
       const group = [];
@@ -448,6 +458,7 @@ export async function markdownToDocx(markdown, {
     return out;
   }
 
+  const shadingOf = (fill) => (fill ? { type: ShadingType.CLEAR, fill, color: 'auto' } : undefined);
   const border = (color = T.rule, size = 4) => ({ style: BorderStyle.SINGLE, size, color });
   const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'auto' };
   const cellBorders = { top: border(), bottom: border(), left: border(), right: border() };
@@ -460,7 +471,7 @@ export async function markdownToDocx(markdown, {
     const cell = (text, c, opts) => new TableCell({
       width: { size: widths[c], type: WidthType.DXA },
       borders: cellBorders,
-      shading: opts.fill ? { type: ShadingType.CLEAR, fill: opts.fill, color: 'auto' } : undefined,
+      shading: shadingOf(opts.fill),
       margins: { top: 60, bottom: 60, left: 100, right: 100 },
       verticalAlign: VerticalAlign.CENTER,
       children: [new Paragraph({
@@ -500,7 +511,7 @@ export async function markdownToDocx(markdown, {
         children: [new TableCell({
           width: { size: total, type: WidthType.DXA },
           borders,
-          shading: { type: ShadingType.CLEAR, fill, color: 'auto' },
+          shading: shadingOf(fill),
           margins,
           children,
         })],
