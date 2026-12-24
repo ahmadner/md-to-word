@@ -298,7 +298,7 @@ export function themeColors(theme = {}) {
 }
 
 const LIGHT_FILL = 0.3;
-const FILLS = ['th', 'band', 'key', 'noteFill', 'codeFill', 'inlineCode'];
+const FILLS = ['band', 'key', 'noteFill', 'codeFill', 'inlineCode'];
 
 export function withoutLightFills(colors) {
   const light = FILLS.filter((key) => seeThrough(colors[key], colors.page).opacity <= LIGHT_FILL);

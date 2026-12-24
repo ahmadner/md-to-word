@@ -64,8 +64,8 @@ export async function markdownToPdf(markdown, {
   const watermark = assets.watermark ? { ...assets.watermark, key: picture(assets.watermark.url) } : null;
 
   const inlineCodeFill = watermark ? withoutLightFills(T).inlineCode : T.inlineCode;
-  const cellFill = (fill) => {
-    if (!fill || !watermark) return { fillColor: fill };
+  const cellFill = (fill, solid = false) => {
+    if (!fill || !watermark || solid) return { fillColor: fill };
     const { color, opacity } = seeThrough(fill, T.page);
     return { fillColor: color, fillOpacity: opacity };
   };
@@ -125,11 +125,11 @@ export async function markdownToPdf(markdown, {
     const keyCol = all[0].length === 2;
     const cell = (text, c, opts) => ({
       ...rich(text, { fontSize: SIZES.table, bold: opts.bold, color: opts.color, noCodeFill: true, maxImageWidth: (widths[c] - 2) / PX }, { alignment: b.aligns[c] || 'left' }),
-      ...cellFill(opts.fill),
+      ...cellFill(opts.fill, opts.header),
       fontSize: SIZES.table,
     });
     const body = [];
-    if (b.header) body.push(b.header.map((t, c) => cell(t, c, { fill: T.th, color: T.thText, bold: true })));
+    if (b.header) body.push(b.header.map((t, c) => cell(t, c, { fill: T.th, color: T.thText, bold: true, header: true })));
     b.rows.forEach((r, ri) => body.push(all[0].map((_, c) => cell(r[c] || '', c, {
       fill: keyCol && c === 0 ? T.key : ri % 2 === 1 ? T.band : undefined,
       bold: keyCol && c === 0 ? true : undefined,
